@@ -303,8 +303,14 @@ export function isPromiseVerdict(text: string): boolean {
 
 const tagSafe = (s: string) => s.replace(/[<>]/g, '')
 
+export interface GuardCheck {
+  promise: boolean
+  // The guard model's raw answer ('error' if the call failed); chat shows it to the owner.
+  verdict: string
+}
+
 // Never throws; an API error counts as a promise (fail closed).
-export async function impliesPromise(anthropic: Anthropic, message: string, reply: string): Promise<boolean> {
+export async function impliesPromise(anthropic: Anthropic, message: string, reply: string): Promise<GuardCheck> {
   try {
     const res = await anthropic.messages.create({
       model: GUARD_MODEL,
@@ -315,10 +321,11 @@ export async function impliesPromise(anthropic: Anthropic, message: string, repl
       messages: [{ role: 'user', content: `<musteri_mesaji>${tagSafe(message)}</musteri_mesaji>\n<chatbot_cevabi>${tagSafe(reply)}</chatbot_cevabi>` }],
     })
     const block = res.content.find((b) => b.type === 'text')
-    return isPromiseVerdict(block?.type === 'text' ? block.text : '')
+    const verdict = block?.type === 'text' ? block.text.trim() : ''
+    return { promise: isPromiseVerdict(verdict), verdict }
   } catch (err) {
     console.error('reply guard failed:', err instanceof Error ? err.message : err)
-    return true
+    return { promise: true, verdict: 'error' }
   }
 }
 
@@ -333,17 +340,20 @@ export async function guardedReply(
   messages: Anthropic.MessageParam[],
   bot: BusinessContact,
   message: string,
-): Promise<ReplyResult> {
+): Promise<ReplyResult & { checks: GuardCheck[] }> {
   const noTool = () => Promise.resolve({ ok: false, message: 'Bilinmeyen araç' })
   const first = await streamReply(anthropic, system, messages, [], () => {}, noTool)
-  if (!(await impliesPromise(anthropic, message, first.text))) return first
+  const firstCheck = await impliesPromise(anthropic, message, first.text)
+  if (!firstCheck.promise) return { ...first, checks: [firstCheck] }
   const second = await streamReply(anthropic, system + RETRY_NOTE, messages, [], () => {}, noTool)
   const tokens = {
     inputTokens: first.inputTokens + second.inputTokens,
     outputTokens: first.outputTokens + second.outputTokens,
     toolCalls: [],
   }
-  return (await impliesPromise(anthropic, message, second.text))
-    ? { ...tokens, text: contactRedirect(bot) }
-    : { ...tokens, text: second.text }
+  const secondCheck = await impliesPromise(anthropic, message, second.text)
+  const checks = [firstCheck, secondCheck]
+  return secondCheck.promise
+    ? { ...tokens, checks, text: contactRedirect(bot) }
+    : { ...tokens, checks, text: second.text }
 }

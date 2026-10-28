@@ -205,6 +205,8 @@ Deno.serve(async (req: Request) => {
                     : Promise.resolve({ ok: false, message: 'Bilinmeyen araç' }),
               )
           if (guarded) controller.enqueue(sseEvent({ type: 'chunk', text: reply.text }))
+          // Diagnostics for the owner (like Server-Timing; not in public-chat).
+          if ('checks' in reply) controller.enqueue(sseEvent({ type: 'guard', checks: reply.checks }))
           // Lead capture off: fixed redirect to the business's own contact.
           const suffix = redirectSuffix(bot, trimmedMessage, reply.text)
           if (suffix) controller.enqueue(sseEvent({ type: 'chunk', text: suffix }))

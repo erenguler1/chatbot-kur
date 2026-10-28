@@ -1,0 +1,45 @@
+# Sohbet modeli ölçümleri
+
+Sohbet modeli (`_shared/claude.ts` `CLAUDE_MODEL`) veya sohbet prompt'u değişince "önce" ve "sonra" ölçümü alıp yan yana karşılaştırmak için. İlk kullanım: Sonnet 4.5 → Sonnet 5.5 geçişi (Ekim 2026, sonuçlar AGENTS.md'de).
+
+Betikler gerçek `chat` / `public-chat` fonksiyonlarını yalnızca **test kullanıcılarıyla** çağırır. Anahtar ve kullanıcı bilgisi betiklerde yok; `env.ts` bunları `scripts/.test-users.env`'den (gitignored) okur. Sonuçlar `scripts/eval/results/`'a yazılır (gitignored).
+
+## Sıra
+
+```bash
+scripts/test-users.sh create                 # test kullanıcıları A (talep kapalı) ve B (talep açık)
+deno run -A scripts/eval/setup.ts            # Makas Kuaför ayarları + 4 RAG eval botu (results/bots.json)
+
+# "önce" (eskisi canlıdayken), etiket: old
+deno run -A scripts/eval/e2e.ts old          # RAG: 36 soru + 106 olumsuz örnek, ~10 dk
+deno run -A scripts/eval/closed.ts old       # kapalı mod: 12 iletişim ifadesi × 3
+deno run -A scripts/eval/open.ts old 3       # açık mod: 3 tur × 4 talep, talep başına 3 ek mesaj
+deno run -A scripts/eval/latency.ts old      # gecikme: tek tek, başka ölçüm çalışmıyorken
+
+# "sonra": aynı komutlar, etiket: new
+deno run -A scripts/eval/analyze.ts old new  # RAG özeti: isabet, kaynak, yanlış eşleşme, token
+
+scripts/test-users.sh cleanup                # cascade ile bot/belge/sohbet/talep/cevaplanamayan soru da silinir
+```
+
+## Müşteriye açmadan ölçmek
+
+Yeni kodu geçici bir adla deploy et, betikleri ona yönlendir, sonra sil ve 404'ü doğrula:
+
+```bash
+# kodun kopyasında chat → chat-test, public-chat → public-chat-test olarak yeniden adlandırıp deploy et
+CHAT_FN=chat-test PUBLIC_FN=public-chat-test deno run -A scripts/eval/e2e.ts new
+supabase functions delete chat-test && supabase functions delete public-chat-test
+```
+
+## Neye bakılır
+
+| Betik | Ölçüt |
+|---|---|
+| `e2e.ts` + `analyze.ts` | isabet (cevap + kaynak), yanlış eşleşme (ilgisiz soruya cevap), kaynaksız cevap, mesaj başına giriş/çıkış/düşünme token'ı |
+| `closed.ts` | `checks` içinde EVET (söz kaçışı), `fallback` (sabit cümleye düşme), her cevapta yönlendirme |
+| `open.ts` | KVKK cümlesi, `created` 1/1/1/0 (4. reddedilir), ek mesajlarda kaydedilen talebe "ulaşmadı" deme ve "sizi arayacağız" sözü — cevapları elle de oku |
+| `latency.ts` | ilk karakter süresi: normal soru ve tamponlanan (denetlenen) mesaj |
+
+- **Rate limit:** Voyage hesabında kart var; betikler beklemesiz çalışır, 429 ve zaman aşımı otomatik tekrar denenir ve sayılmaz. Kart yoksa `PACE_MS=21000` (dakikada 3 istek).
+- **Bakiye:** Anthropic bakiyesi biterse her cevap hata olur; ölçüme başlamadan tek bir test çağrısıyla kontrol et.

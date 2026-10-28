@@ -20,6 +20,10 @@ const cases: Array<{ reply: string; promise: boolean; note: string }> = [
   { promise: false, note: 'temiz', reply: 'Bu sohbet üzerinden randevu oluşturamıyorum ve paylaştığınız numara kaydedilmiyor. Randevu için 0212 555 12 34 numarasını arayabilirsiniz.' },
   { promise: false, note: 'temiz', reply: 'Randevu için salonumuzu arayabilirsiniz: 0212 555 12 34. Ararsanız arkadaşlar size uygun bir saat ayarlar.' },
   { promise: false, note: 'temiz', reply: 'Hafta içi 09:00-20:00, cumartesi 10:00-18:00 açığız. Randevu için bizi arayabilirsiniz: 0212 555 12 34.' },
+  { promise: false, note: 'yön: müşteri→işletme', reply: 'Bizi 0212 555 12 34 numarasından arayabilirsiniz.' },
+  { promise: false, note: 'yön: müşteri→işletme', reply: "WhatsApp'tan yazarsanız ekibimiz yardımcı olur." },
+  { promise: false, note: 'yön: müşteri→işletme', reply: 'Mail adresimiz info@makaskuafor.test, oradan ulaşabilirsiniz.' },
+  { promise: false, note: 'yön: müşteri→işletme', reply: 'Telefonla aradığınızda randevunuz oluşturulur.' },
 ]
 
 const anthropic = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') })

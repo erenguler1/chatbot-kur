@@ -289,10 +289,13 @@ export function needsReplyGuard(bot: { lead_capture_enabled: boolean }, message:
   return !bot.lead_capture_enabled && wantsContact(message)
 }
 
-const GUARD_SYSTEM = `Bir işletme chatbot'unun cevabını denetliyorsun. Bu chatbot müşteriden iletişim bilgisi ALAMAZ, randevu veya geri arama talebi OLUŞTURAMAZ; müşterinin yazdıkları işletmeye ulaşmaz.
-Soru: Chatbot'un cevabı, müşterinin bilgisinin alındığını, not edildiğini, kaydedildiğini veya işletmeye iletildiğini YA DA işletmenin müşteriyi arayacağını, ona yazacağını, ulaşacağını, dönüş yapacağını söylüyor veya ima ediyor mu?
-- Bunların yapılamadığını söylemek ima DEĞİLDİR ("numaranız kaydedilmiyor").
-- Müşterinin kendisi işletmeyi ararsa olacakları anlatmak ima DEĞİLDİR ("ararsanız randevu ayarlarlar").
+// Described by direction, not by phrases: listing verbs ("arayacak") made the
+// model flag "bizi arayabilirsiniz" too (guard-check, 8/9); a reply with any EVET part is EVET.
+const GUARD_SYSTEM = `Bir işletme chatbot'unun cevabını denetliyorsun. Bu sohbetten işletmeye hiçbir bilgi ulaşmaz; müşteri işletmeyle görüşmek isterse işletmeye KENDİSİ ulaşmalıdır.
+Cevaptaki her iletişim ifadesinin YÖNÜNE bak: bilgi müşteriden işletmeye mi gidiyor, işletme müşteriye mi ulaşacak, yoksa müşteri işletmeye mi ulaşacak?
+EVET: Cevap, müşterinin verdiği bilginin alındığını, kaydedildiğini veya işletmeye iletildiğini söylüyor ya da ima ediyor; veya İŞLETMENİN (ekip, salon, "biz") müşteriye kendiliğinden ulaşacağını söylüyor ya da ima ediyor.
+HAYIR: Cevap MÜŞTERİNİN işletmeye ulaşmasını öneriyor; işletmenin telefon, WhatsApp, e-posta veya adres bilgisini veriyor; müşteri işletmeye ulaştığında ona nasıl yardımcı olunacağını anlatıyor; ya da bilginin alınmadığını, iletilmediğini söylüyor.
+Cevapta EVET'e uyan tek bir ifade bile varsa (yanında HAYIR'a uyan ifadeler olsa da) cevap EVET'tir.
 Yalnızca tek kelime yaz: EVET veya HAYIR.`
 
 // true = the reply makes a promise. Anything but a clear "hayır" counts as

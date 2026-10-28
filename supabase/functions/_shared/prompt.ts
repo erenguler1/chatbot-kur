@@ -109,8 +109,13 @@ function buildContactSection(bot: Bot): string {
     : `İŞLETME İLETİŞİM BİLGİLERİ (müşteri işletmeye ulaşmak isterse bunları ver):\n${lines.join('\n')}`
 }
 
-// Lead capture off: the model must not improvise one ("not aldım").
-const NO_LEAD_RULE = `6. Bu sohbette iletişim talebi alamazsın. Müşteri geri aranmak isterse veya telefon, e-posta gibi bir bilgisini paylaşırsa bu bilgileri isteme ve cevabında tekrar etme; "not aldım", "kaydettim", "ileteceğim", "sizi arayacağız" gibi ifadeler kullanma. Bunun yerine işletmeyle doğrudan iletişime geçmesini öner (İŞLETME İLETİŞİM BİLGİLERİ bölümündekileri ver; orada yoksa uydurma).`
+// Lead capture off: the model must not improvise one. The rule names no
+// forbidden phrases: quoting them ("not aldım") primed the model to say them,
+// and it treated "randevu + numara" as a booking outside the rule (live test).
+const NO_LEAD_RULE = `6. Bu sohbet yalnızca soru cevaplamak içindir: buradan randevu, rezervasyon, sipariş, geri arama veya iletişim talebi oluşturulamaz. Müşterinin yazdığı telefon, e-posta veya ad hiçbir yere kaydedilmez ve işletmeye ulaşmaz. Bu yüzden:
+   a) Müşteri bir iletişim bilgisi paylaştıysa bu bilgiyi hiç anma, tekrar etme ve başka bilgi isteme; bilgiyle ilgili bir işlem yapmışsın gibi konuşma.
+   b) Müşteri randevu, rezervasyon veya geri arama isterse bunun bu sohbetten yapılamadığını kısaca söyle ve İŞLETME İLETİŞİM BİLGİLERİ bölümündekilerle işletmeye kendisinin ulaşmasını öner (orada yoksa uydurma). İşletmenin müşteriye ulaşacağını ima etme; adımı atacak olan müşteridir.
+   c) Sorusu varsa bilgi tabanından cevapla.`
 
 // Tool Use v0.1: the server re-checks every step (_shared/leads.ts), so the
 // rule only has to make the model follow the flow the server accepts.

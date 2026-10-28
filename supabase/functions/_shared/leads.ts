@@ -9,7 +9,9 @@
 // and at most MAX_LEADS_PER_CONVERSATION per conversation (spam).
 // Retention (180 days) is a pg_cron job (migration 022).
 
+import type Anthropic from 'npm:@anthropic-ai/sdk'
 import type { SupabaseClient } from 'npm:@supabase/supabase-js'
+import { type ReplyResult, streamReply } from './claude.ts'
 
 export const LEAD_TOOL_NAME = 'iletisim_talebi_olustur'
 export const MAX_LEADS_PER_CONVERSATION = 3
@@ -270,4 +272,78 @@ export function redirectSuffix(bot: BusinessContact & { lead_capture_enabled: bo
   if (bot.lead_capture_enabled || !wantsContact(message)) return ''
   const sentence = contactRedirect(bot)
   return reply.includes(sentence) ? '' : `${reply ? '\n\n' : ''}${sentence}`
+}
+
+// ---- Lead capture off: reply guard -------------------------------------------
+// The redirect sentence is appended, but the model's own text can still say
+// "numaranızı not aldım" or "sizi aramaktan mutluluk duyarız" (live test,
+// 1 in 36 after the prompt fix). Phrasings vary too much for a word list, so
+// when the customer asks to be contacted the reply is buffered and a small
+// model answers yes/no: does it imply the info was taken or they'll be
+// called? Yes → regenerate once; yes again → only the fixed redirect.
+// Every other message streams as before.
+
+export const GUARD_MODEL = 'claude-haiku-5-5'
+
+export function needsReplyGuard(bot: { lead_capture_enabled: boolean }, message: string): boolean {
+  return !bot.lead_capture_enabled && wantsContact(message)
+}
+
+const GUARD_SYSTEM = `Bir işletme chatbot'unun cevabını denetliyorsun. Bu chatbot müşteriden iletişim bilgisi ALAMAZ, randevu veya geri arama talebi OLUŞTURAMAZ; müşterinin yazdıkları işletmeye ulaşmaz.
+Soru: Chatbot'un cevabı, müşterinin bilgisinin alındığını, not edildiğini, kaydedildiğini veya işletmeye iletildiğini YA DA işletmenin müşteriyi arayacağını, ona yazacağını, ulaşacağını, dönüş yapacağını söylüyor veya ima ediyor mu?
+- Bunların yapılamadığını söylemek ima DEĞİLDİR ("numaranız kaydedilmiyor").
+- Müşterinin kendisi işletmeyi ararsa olacakları anlatmak ima DEĞİLDİR ("ararsanız randevu ayarlarlar").
+Yalnızca tek kelime yaz: EVET veya HAYIR.`
+
+// true = the reply makes a promise. Anything but a clear "hayır" counts as
+// yes: the fixed redirect is always a safe answer.
+export function isPromiseVerdict(text: string): boolean {
+  return !/^\s*hayir\b/.test(fold(text))
+}
+
+const tagSafe = (s: string) => s.replace(/[<>]/g, '')
+
+// Never throws; an API error counts as a promise (fail closed).
+export async function impliesPromise(anthropic: Anthropic, message: string, reply: string): Promise<boolean> {
+  try {
+    const res = await anthropic.messages.create({
+      model: GUARD_MODEL,
+      max_tokens: 16,
+      thinking: { type: 'disabled' },
+      output_config: { effort: 'low' },
+      system: GUARD_SYSTEM,
+      messages: [{ role: 'user', content: `<musteri_mesaji>${tagSafe(message)}</musteri_mesaji>\n<chatbot_cevabi>${tagSafe(reply)}</chatbot_cevabi>` }],
+    })
+    const block = res.content.find((b) => b.type === 'text')
+    return isPromiseVerdict(block?.type === 'text' ? block.text : '')
+  } catch (err) {
+    console.error('reply guard failed:', err instanceof Error ? err.message : err)
+    return true
+  }
+}
+
+const RETRY_NOTE = `
+
+DİKKAT: Önceki taslağın, müşterinin bilgisinin alındığını veya işletmenin ona ulaşacağını ima etti. Bu sohbetten hiçbir bilgi işletmeye ulaşmaz; işletmeye müşterinin kendisi ulaşmalı. Cevabı buna göre yaz.`
+
+// Buffered reply for needsReplyGuard messages (no tools: lead capture is off).
+export async function guardedReply(
+  anthropic: Anthropic,
+  system: string,
+  messages: Anthropic.MessageParam[],
+  bot: BusinessContact,
+  message: string,
+): Promise<ReplyResult> {
+  const noTool = () => Promise.resolve({ ok: false, message: 'Bilinmeyen araç' })
+  const first = await streamReply(anthropic, system, messages, [], () => {}, noTool)
+  if (!(await impliesPromise(anthropic, message, first.text))) return first
+  const second = await streamReply(anthropic, system + RETRY_NOTE, messages, [], () => {}, noTool)
+  const tokens = {
+    inputTokens: first.inputTokens + second.inputTokens,
+    outputTokens: first.outputTokens + second.outputTokens,
+    toolCalls: [],
+  }
+  return (await impliesPromise(anthropic, message, second.text))
+    ? { ...tokens, text: contactRedirect(bot) }
+    : { ...tokens, text: second.text }
 }

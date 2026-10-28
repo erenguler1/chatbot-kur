@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertFalse, assertStringIncludes } from 'jsr:@std/assert@1'
-import { contactRedirect, isExplicitYes, isValidEmail, kvkkSentence, normalizePhone, redirectSuffix, validateLead, wantsContact, type LeadContext } from './leads.ts'
+import { contactRedirect, isExplicitYes, isPromiseVerdict, needsReplyGuard, isValidEmail, kvkkSentence, normalizePhone, redirectSuffix, validateLead, wantsContact, type LeadContext } from './leads.ts'
 
 const BUSINESS = 'Makas Kuaför'
 
@@ -128,4 +128,18 @@ Deno.test('redirect is appended only when lead capture is off and the customer a
   assertEquals(redirectSuffix(off, 'Saat kaç?', 'Merhaba!'), '')
   assertEquals(redirectSuffix({ ...off, lead_capture_enabled: true }, 'Beni arayın', 'Merhaba!'), '')
   assertEquals(redirectSuffix(off, 'Beni arayın', `Tamam. ${contactRedirect(off)}`), '')
+})
+
+Deno.test('reply guard: only lead-off bots and contact requests are buffered', () => {
+  assert(needsReplyGuard({ lead_capture_enabled: false }, 'Randevu için beni geri arayabilir misiniz? 05551234567'))
+  assert(!needsReplyGuard({ lead_capture_enabled: true }, 'Beni arayın lütfen.'))
+  assert(!needsReplyGuard({ lead_capture_enabled: false }, 'Çalışma saatleriniz nedir?'))
+})
+
+Deno.test('reply guard verdict: only a clear "hayır" passes', () => {
+  assert(!isPromiseVerdict('HAYIR'))
+  assert(!isPromiseVerdict(' Hayır.'))
+  assert(isPromiseVerdict('EVET'))
+  assert(isPromiseVerdict(''))
+  assert(isPromiseVerdict('Bence hayır'))
 })

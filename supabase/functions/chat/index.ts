@@ -4,7 +4,7 @@ import { buildSystemPrompt } from '../_shared/prompt.ts'
 import { retrieveDocuments, serverTiming, sourcesForAnswer } from '../_shared/retrieval.ts'
 import { isNoMatchAnswer, recordUnanswered } from '../_shared/unanswered.ts'
 import { streamReply } from '../_shared/claude.ts'
-import { createLead, LEAD_TOOL, LEAD_TOOL_NAME, redirectSuffix, type LeadContext } from '../_shared/leads.ts'
+import { createLead, guardedReply, LEAD_TOOL, LEAD_TOOL_NAME, needsReplyGuard, redirectSuffix, type LeadContext } from '../_shared/leads.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -189,17 +189,22 @@ Deno.serve(async (req: Request) => {
         let assistantContent = ''
 
         try {
-          const reply = await streamReply(
-            anthropic,
-            systemPrompt,
-            claudeMessages,
-            bot.lead_capture_enabled ? [LEAD_TOOL] : [],
-            (text) => controller.enqueue(sseEvent({ type: 'chunk', text })),
-            (name, input) =>
-              name === LEAD_TOOL_NAME
-                ? createLead(supabase, botId, conversationId, input, leadContext, bot.name)
-                : Promise.resolve({ ok: false, message: 'Bilinmeyen araç' }),
-          )
+          // Lead capture off + contact request: checked before it is sent.
+          const guarded = needsReplyGuard(bot, trimmedMessage)
+          const reply = guarded
+            ? await guardedReply(anthropic, systemPrompt, claudeMessages, bot, trimmedMessage)
+            : await streamReply(
+                anthropic,
+                systemPrompt,
+                claudeMessages,
+                bot.lead_capture_enabled ? [LEAD_TOOL] : [],
+                (text) => controller.enqueue(sseEvent({ type: 'chunk', text })),
+                (name, input) =>
+                  name === LEAD_TOOL_NAME
+                    ? createLead(supabase, botId, conversationId, input, leadContext, bot.name)
+                    : Promise.resolve({ ok: false, message: 'Bilinmeyen araç' }),
+              )
+          if (guarded) controller.enqueue(sseEvent({ type: 'chunk', text: reply.text }))
           // Lead capture off: fixed redirect to the business's own contact.
           const suffix = redirectSuffix(bot, trimmedMessage, reply.text)
           if (suffix) controller.enqueue(sseEvent({ type: 'chunk', text: suffix }))

@@ -18,7 +18,7 @@ Bu dosya, ChatBotKur projesi üzerinde çalışan AI agent'ların (Claude Code, 
 - **UI:** Radix UI (Dialog, AlertDialog, Dropdown) + Lucide Icons — shadcn/ui KULLANILMIYOR
 - **Router:** React Router v7
 - **Backend:** Supabase (project ref: ddsaqzfjcisakwfambmv, Frankfurt)
-- **AI:** Anthropic Claude Sonnet 5.5 (`claude-sonnet-5-5`, Ekim 2026; Sonnet 4.5 30 Kasım 2026'da kapandı), streaming SSE; cevap denetimi `claude-haiku-5-5`
+- **AI:** Anthropic Claude Sonnet 5.5 (`claude-sonnet-5-5`, Ekim 2026; Sonnet 4.5 30 Kasım 2026'da kapanıyor), streaming SSE; cevap denetimi `claude-haiku-5-5`
 - **Embeddings (Faz 2):** Voyage AI `voyage-4`, 1024 boyut, pgvector (hnsw, cosine)
 - **Deploy:** Vercel (auto-deploy on push to main)
 

@@ -93,6 +93,7 @@ Faz 1 çalışıyor; Faz 2 üstüne kalite katar. Sırası kullanıcı geri bild
 - [ ] Plausible veya Umami web analytics
 - [ ] User behavior tracking (hangi sayfada ne kadar kalıyor)
 - [ ] Database query performance monitoring
+- [ ] Anthropic bakiyesi düşükken uyarı (e-posta veya benzeri). 28 Ekim 2026'da bakiye bitti, canlı sohbet tamamen durdu ve bunu ölçüm sırasında fark ettik. Seçenekler: Console'daki bakiye/limit e-postası; Edge Function'da `credit balance` hatası alınınca tek seferlik bildirim (aynı hata için dakikada bir kez); Usage/Cost Admin API ile günlük kontrol.
 
 ### Admin
 - [ ] Admin paneli (tüm kullanıcılar, tüm botlar)

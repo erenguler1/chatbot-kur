@@ -1,5 +1,6 @@
 import { assert, assertEquals, assertFalse, assertStringIncludes } from 'jsr:@std/assert@1'
-import { contactRedirect, isExplicitYes, isPromiseVerdict, needsReplyGuard, isValidEmail, kvkkSentence, normalizePhone, redirectSuffix, validateLead, wantsContact, type LeadContext } from './leads.ts'
+import type Anthropic from 'npm:@anthropic-ai/sdk'
+import { contactRedirect, guardedReply, isExplicitYes, isPromiseVerdict, needsReplyGuard, isValidEmail, kvkkSentence, normalizePhone, redirectSuffix, validateLead, wantsContact, type LeadContext } from './leads.ts'
 
 const BUSINESS = 'Makas Kuaför'
 
@@ -142,4 +143,61 @@ Deno.test('reply guard verdict: only a clear "hayır" passes', () => {
   assert(isPromiseVerdict('EVET'))
   assert(isPromiseVerdict(''))
   assert(isPromiseVerdict('Bence hayır'))
+})
+
+// Fake client: `replies` feed messages.stream (the bot), `verdicts` feed
+// messages.create (the guard model; 'throw' = API error).
+function fakeAnthropic(replies: string[], verdicts: string[]) {
+  const calls = { stream: 0, create: 0, systems: [] as string[] }
+  const client = {
+    messages: {
+      stream(params: { system: string }) {
+        const text = replies[calls.stream++]
+        calls.systems.push(params.system)
+        return {
+          async *[Symbol.asyncIterator]() {
+            yield { type: 'content_block_delta', delta: { type: 'text_delta', text } }
+          },
+          finalMessage: () => Promise.resolve({ stop_reason: 'end_turn', content: [], usage: { input_tokens: 10, output_tokens: 5 } }),
+        }
+      },
+      create() {
+        const v = verdicts[calls.create++]
+        return v === 'throw' ? Promise.reject(new Error('down')) : Promise.resolve({ content: [{ type: 'text', text: v }] })
+      },
+    },
+  }
+  return { client: client as unknown as Anthropic, calls }
+}
+
+const guardBot = { name: 'Makas Kuaför', contact_phone: '0212 555 12 34' }
+const ask = 'Beni arayın, 0532 111 22 33'
+
+Deno.test('guardedReply: clean first draft is sent as is', async () => {
+  const { client, calls } = fakeAnthropic(['Bizi arayabilirsiniz.'], ['HAYIR'])
+  const r = await guardedReply(client, 'SYS', [], guardBot, ask)
+  assertEquals(r.text, 'Bizi arayabilirsiniz.')
+  assertEquals([calls.stream, calls.create], [1, 1])
+})
+
+Deno.test('guardedReply: promise → regenerated once with a warning', async () => {
+  const { client, calls } = fakeAnthropic(['Numaranızı not aldım.', 'Bizi arayabilirsiniz.'], ['EVET', 'HAYIR'])
+  const r = await guardedReply(client, 'SYS', [], guardBot, ask)
+  assertEquals(r.text, 'Bizi arayabilirsiniz.')
+  assertStringIncludes(calls.systems[1], 'DİKKAT')
+  assertEquals([r.inputTokens, r.outputTokens], [20, 10])
+})
+
+Deno.test('guardedReply: promise twice → only the fixed redirect', async () => {
+  const { client } = fakeAnthropic(['Numaranızı not aldım.', 'Sizi arayacağız.'], ['EVET', 'EVET'])
+  const r = await guardedReply(client, 'SYS', [], guardBot, ask)
+  assertEquals(r.text, contactRedirect(guardBot))
+  assertEquals(r.checks.map((c) => c.verdict), ['EVET', 'EVET'])
+})
+
+Deno.test('guardedReply: guard API errors fail closed → fixed redirect', async () => {
+  const { client } = fakeAnthropic(['Bizi arayabilirsiniz.', 'Bizi arayabilirsiniz.'], ['throw', 'throw'])
+  const r = await guardedReply(client, 'SYS', [], guardBot, ask)
+  assertEquals(r.text, contactRedirect(guardBot))
+  assertEquals(r.checks.map((c) => c.verdict), ['error', 'error'])
 })

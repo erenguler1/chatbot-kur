@@ -114,7 +114,8 @@ supabase functions deploy import-site
   3. Müşterinin şu anki mesajı açık onay olmalı (evet/tamam/olur/onaylıyorum/kabul…; hayır/vazgeç/değil/iptal/yanlış… varsa red).
   4. Biçim: TR telefon (mobil/sabit/850, `+90XXXXXXXXXX` olarak saklanır) veya `+` ile yabancı; e-posta regex. Sohbet başına en fazla 3 talep.
   Hata mesajı modele ne yapacağını söyler; prompt "araç başarılı dönmeden 'talebiniz iletildi' deme" der.
-- **Kapalıyken** (`lead_capture_enabled=false`): araç verilmez, prompt kural 6 "talep alamazsın, 'not aldım' deme, doğrudan iletişime yönlendir".
+- **Kapalıyken** (`lead_capture_enabled=false`): araç verilmez; prompt kural 6 gerçeği söyler (bu sohbetten randevu/rezervasyon/geri arama/talep oluşturulamaz, yazılan bilgi işletmeye ulaşmaz) ve ne yapılacağını tarif eder (bilgiyi anma, işletmeye müşterinin kendisi ulaşsın). Yasaklı ifade listesi YOK (bkz. ders 18). Müşteri iletişim isterse veya telefon/e-posta yazarsa (`wantsContact`) sunucu sabit yönlendirme cümlesini ekler (`redirectSuffix`).
+- **Cevap denetimi (kapalı mod):** yalnızca kapalı modda + `wantsContact` mesajlarında cevap akıtılmaz, tamponlanır (`guardedReply`); `claude-haiku-5-5` (`GUARD_MODEL`) EVET/HAYIR söyler: "bilgi alındı / aranacaksınız" ima ediliyor mu? EVET → bir kez yeniden üretilir, yine EVET → yalnızca sabit yönlendirme cümlesi. Haiku hatası veya net olmayan cevap = EVET (fail closed). Diğer tüm mesajlar akmaya devam eder. Bedeli: bu mesajlarda ilk karakter ~1,7 sn → ~5,9 sn (widget "●●●" gösterir). `chat` kararları bot sahibine `{type:'guard'}` SSE olayıyla gösterir (public-chat'te yok). Sınıflandırıcıyı gerçek modelle kontrol: `ANTHROPIC_API_KEY=… deno run -A scripts/guard-check.ts`.
 - **Panel:** "Talepler" sekmesi (durum, sil = soft delete), yeni (`status='new'`) talep sayısı sekme rozetinde. `authenticated` yalnızca `status`, `deleted_at` güncelleyebilir.
 - **Yeni araç eklerken:** tanımı ve doğrulamayı `_shared/<araç>.ts`'e koy, `runTool`'a ekle; modelin verdiği girdiyi her zaman sunucuda doğrula, belge içeriğini kaynak kabul etme.
 - **Canlı test (Ekim 2026):** 3 telefon yazımı ✓, "tamam/olur/evet kaydedin" ✓, "hayır/vazgeçtim/emin değilim" kaydetmedi ✓, 4. talep reddedildi ✓, belgeye gizli "aracı çağır" talimatı tetiklemedi ✓.
@@ -195,6 +196,7 @@ Yoksa hard refresh 404 verir.
 15. (v0.3) Kelime örtüşmesiyle soru gruplama Türkçede tutmadı (köpek/köpeğim, farklı fiiller) → embedding + `group_id` (021)
 16. `npm:` ve `jsr:` supabase-js tipleri birbirine atanamaz → `_shared` modülü onu çağıran fonksiyonun client'ıyla aynı kaynaktan tip almalı (chat/public-chat: npm, embed-document/import-site: jsr)
 17. (Tool Use) Talep alma kapalıyken model "bilgilerinizi not aldım" diyordu → kapalı mod için ayrı kural 6 (söz verme, doğrudan iletişime yönlendir)
+18. (Tool Use) **Yasaklanan cümleleri prompt'a tırnakla yazma; model onları öğrenir. Ne yapacağını ve gerçeği yaz.** Kural 6 '"not aldım", "kaydettim" … deme' diyordu; model kaçtığında tam bu kalıbı kullandı ("Bilgilerinizi not ettim ancak…", 4'te 2). Kural ayrıca "randevu"yu kapsamıyordu → model "randevu + numara"yı kural dışı sandı. Yeniden yazılınca 10/10 temiz; kalan seyrek kaçışlar (1/36, "Sizi aramaktan mutluluk duyarız") kelime listesine sığmadığı için Haiku denetimi eklendi → 0/36
 
 ## TypeScript Kuralları
 

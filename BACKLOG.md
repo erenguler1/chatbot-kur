@@ -61,6 +61,7 @@ Faz 1 çalışıyor; Faz 2 üstüne kalite katar. Sırası kullanıcı geri bild
 - [ ] Sipariş durumu sorgulama (e-ticaret; sipariş no + doğrulama, harici API/entegrasyon gerekir)
 - [ ] Talepler: Test Sohbeti'nden gelenleri ayır (kaynak alanı) ve dışa aktar (CSV)
 - [ ] Cevaplanamayan sorular için no-match'i metin yerine araçla işaretleme (yapılandırılmış sinyal)
+- [ ] Talep alma kapalıyken cevap denetimi sabit cümleye düşerse müşterinin asıl sorusu (ör. fiyat listesi) cevapsız kalıyor → kısa cevap + sabit cümle (cevabın sözsüz kısmını koruyacak bir yol)
 
 ### Kalite ve Eval
 - [ ] Eval set'leri (bot başına test soruları, otomatik scoring)

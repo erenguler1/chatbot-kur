@@ -4,7 +4,7 @@ import { buildSystemPrompt } from '../_shared/prompt.ts'
 import { retrieveDocuments, serverTiming, sourcesForAnswer } from '../_shared/retrieval.ts'
 import { isNoMatchAnswer, recordUnanswered } from '../_shared/unanswered.ts'
 import { streamReply } from '../_shared/claude.ts'
-import { createLead, guardedReply, LEAD_TOOL, LEAD_TOOL_NAME, needsReplyGuard, redirectSuffix, type LeadContext } from '../_shared/leads.ts'
+import { createLead, finishReply, guardedReply, LEAD_TOOL, LEAD_TOOL_NAME, needsReplyGuard, type LeadContext } from '../_shared/leads.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -204,18 +204,16 @@ Deno.serve(async (req: Request) => {
                     ? createLead(supabase, botId, conversationId, input, leadContext, bot.name)
                     : Promise.resolve({ ok: false, message: 'Bilinmeyen araç' }),
               )
-          if (guarded) controller.enqueue(sseEvent({ type: 'chunk', text: reply.text }))
           // Diagnostics for the owner (like Server-Timing; not in public-chat).
           if ('checks' in reply) controller.enqueue(sseEvent({ type: 'guard', checks: reply.checks }))
-          // Lead capture off: fixed redirect to the business's own contact.
-          const suffix = redirectSuffix(bot, trimmedMessage, reply.text)
-          if (suffix) controller.enqueue(sseEvent({ type: 'chunk', text: suffix }))
-          assistantContent = reply.text + suffix
-          const sources = sourcesForAnswer(
-            retrieval.chunks,
-            assistantContent,
-            bot.no_match_message,
-          )
+          // Buffered text, the fixed redirect (lead capture off), or on a
+          // refusal only the redirect.
+          const { send, content } = finishReply(bot, trimmedMessage, reply, !guarded)
+          if (send) controller.enqueue(sseEvent({ type: 'chunk', text: send }))
+          assistantContent = content
+          const sources = reply.refused
+            ? []
+            : sourcesForAnswer(retrieval.chunks, assistantContent, bot.no_match_message)
           const inputTokens = reply.inputTokens
           const outputTokens = reply.outputTokens
 
@@ -257,6 +255,7 @@ Deno.serve(async (req: Request) => {
               type: 'done',
               input_tokens: inputTokens,
               output_tokens: outputTokens,
+              thinking_tokens: reply.thinkingTokens,
               sources,
             }),
           )

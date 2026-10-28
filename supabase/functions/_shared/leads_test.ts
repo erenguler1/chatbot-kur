@@ -1,6 +1,6 @@
 import { assert, assertEquals, assertFalse, assertStringIncludes } from 'jsr:@std/assert@1'
 import type Anthropic from 'npm:@anthropic-ai/sdk'
-import { contactRedirect, guardedReply, isExplicitYes, isPromiseVerdict, needsReplyGuard, isValidEmail, kvkkSentence, normalizePhone, redirectSuffix, validateLead, wantsContact, type LeadContext } from './leads.ts'
+import { contactRedirect, finishReply, guardedReply, isExplicitYes, isPromiseVerdict, needsReplyGuard, isValidEmail, kvkkSentence, normalizePhone, redirectSuffix, validateLead, wantsContact, type LeadContext } from './leads.ts'
 
 const BUSINESS = 'Makas Kuaför'
 
@@ -145,7 +145,7 @@ Deno.test('reply guard verdict: only a clear "hayır" passes', () => {
   assert(isPromiseVerdict('Bence hayır'))
 })
 
-// Fake client: `replies` feed beta.messages.stream (the bot), `verdicts` feed
+// Fake client: `replies` feed messages.stream (the bot; 'REFUSE' = refusal), `verdicts` feed
 // messages.create (the guard model; 'throw' = API error).
 function fakeAnthropic(replies: string[], verdicts: string[]) {
   const calls = { stream: 0, create: 0, systems: [] as string[] }
@@ -156,12 +156,12 @@ function fakeAnthropic(replies: string[], verdicts: string[]) {
       async *[Symbol.asyncIterator]() {
         yield { type: 'content_block_delta', delta: { type: 'text_delta', text } }
       },
-      finalMessage: () => Promise.resolve({ stop_reason: 'end_turn', content: [], usage: { input_tokens: 10, output_tokens: 5 } }),
+      finalMessage: () => Promise.resolve({ stop_reason: text === 'REFUSE' ? 'refusal' : 'end_turn', content: [], usage: { input_tokens: 10, output_tokens: 5, output_tokens_details: { thinking_tokens: 2 } } }),
     }
   }
   const client = {
-    beta: { messages: { stream: botStream } },
     messages: {
+      stream: botStream,
       create() {
         const v = verdicts[calls.create++]
         return v === 'throw' ? Promise.reject(new Error('down')) : Promise.resolve({ content: [{ type: 'text', text: v }] })
@@ -186,7 +186,7 @@ Deno.test('guardedReply: promise → regenerated once with a warning', async () 
   const r = await guardedReply(client, 'SYS', [], guardBot, ask)
   assertEquals(r.text, 'Bizi arayabilirsiniz.')
   assertStringIncludes(calls.systems[1], 'DİKKAT')
-  assertEquals([r.inputTokens, r.outputTokens], [20, 10])
+  assertEquals([r.inputTokens, r.outputTokens, r.thinkingTokens], [20, 10, 4])
 })
 
 Deno.test('guardedReply: promise twice → only the fixed redirect', async () => {
@@ -201,4 +201,26 @@ Deno.test('guardedReply: guard API errors fail closed → fixed redirect', async
   const r = await guardedReply(client, 'SYS', [], guardBot, ask)
   assertEquals(r.text, contactRedirect(guardBot))
   assertEquals(r.checks.map((c) => c.verdict), ['error', 'error'])
+})
+
+Deno.test('guardedReply: a refused draft is not checked, it is flagged', async () => {
+  const { client, calls } = fakeAnthropic(['REFUSE'], [])
+  const r = await guardedReply(client, 'SYS', [], guardBot, ask)
+  assertEquals([r.refused, calls.create], [true, 0])
+})
+
+Deno.test('finishReply: refusal → only the fixed redirect is stored', () => {
+  const bot = { ...guardBot, lead_capture_enabled: true }
+  const reply = { text: 'Yarım cev', inputTokens: 0, outputTokens: 0, thinkingTokens: 0, refused: true, toolCalls: [] }
+  assertEquals(finishReply(bot, 'Saç boyası?', reply, true), { send: `\n\n${contactRedirect(bot)}`, content: contactRedirect(bot) })
+  assertEquals(finishReply(bot, 'Saç boyası?', { ...reply, text: '' }, false).send, contactRedirect(bot))
+})
+
+Deno.test('finishReply: buffered text is sent with the lead-off redirect; streamed text is not resent', () => {
+  const off = { ...guardBot, lead_capture_enabled: false }
+  const reply = { text: 'Bizi arayın.', inputTokens: 0, outputTokens: 0, thinkingTokens: 0, refused: false, toolCalls: [] }
+  const buffered = finishReply(off, 'Beni arayın', reply, false)
+  assertEquals(buffered.content, `Bizi arayın.\n\n${contactRedirect(off)}`)
+  assertEquals(buffered.send, buffered.content)
+  assertEquals(finishReply({ ...off, lead_capture_enabled: true }, 'Saat kaçta?', reply, true), { send: '', content: 'Bizi arayın.' })
 })

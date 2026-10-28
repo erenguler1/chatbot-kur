@@ -14,9 +14,8 @@ export const CLAUDE_MODEL = 'claude-sonnet-5-5'
 const EFFORT = 'low'
 // Thinking counts toward max_tokens too.
 const MAX_TOKENS = 4096
-// On a policy decline the API reruns the request on another model (Claude API
-// only; retries cyber / frontier_llm declines).
-const FALLBACK_BETA = 'server-side-fallback-2026-07-01'
+// No server-side fallback on a policy decline (stop_reason "refusal"): no
+// untested model talks to customers; the caller sends the fixed redirect.
 // Tool rounds per reply; the last request may not call tools, so the reply
 // always ends in text.
 const MAX_TOOL_ROUNDS = 2
@@ -25,28 +24,29 @@ export interface ReplyResult {
   text: string
   inputTokens: number
   outputTokens: number
+  // Part of outputTokens spent on thinking (usage.output_tokens_details).
+  thinkingTokens: number
+  refused: boolean
   toolCalls: Array<{ name: string; ok: boolean }>
 }
 
 export async function streamReply(
   anthropic: Anthropic,
   system: string,
-  history: Anthropic.Beta.BetaMessageParam[],
+  history: Anthropic.MessageParam[],
   tools: Anthropic.Tool[],
   onText: (text: string) => void,
   runTool: (name: string, input: unknown) => Promise<ToolOutcome>,
 ): Promise<ReplyResult> {
   const messages = [...history]
-  const result: ReplyResult = { text: '', inputTokens: 0, outputTokens: 0, toolCalls: [] }
+  const result: ReplyResult = { text: '', inputTokens: 0, outputTokens: 0, thinkingTokens: 0, refused: false, toolCalls: [] }
 
   for (let round = 0; ; round++) {
     const lastRound = round === MAX_TOOL_ROUNDS
-    const stream = anthropic.beta.messages.stream({
+    const stream = anthropic.messages.stream({
       model: CLAUDE_MODEL,
       max_tokens: MAX_TOKENS,
       output_config: { effort: EFFORT },
-      betas: [FALLBACK_BETA],
-      fallbacks: 'default',
       system,
       messages,
       ...(tools.length > 0 ? { tools, ...(lastRound ? { tool_choice: { type: 'none' as const } } : {}) } : {}),
@@ -66,6 +66,11 @@ export async function streamReply(
     const final = await stream.finalMessage()
     result.inputTokens += final.usage.input_tokens
     result.outputTokens += final.usage.output_tokens
+    result.thinkingTokens += final.usage.output_tokens_details?.thinking_tokens ?? 0
+    if (final.stop_reason === 'refusal') {
+      result.refused = true
+      return result
+    }
     if (final.stop_reason !== 'tool_use' || lastRound) return result
 
     const toolResults: Anthropic.ToolResultBlockParam[] = []

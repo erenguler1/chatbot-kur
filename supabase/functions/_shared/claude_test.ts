@@ -2,13 +2,13 @@ import { assertEquals } from 'jsr:@std/assert@1'
 import type Anthropic from 'npm:@anthropic-ai/sdk'
 import { CLAUDE_MODEL, streamReply } from './claude.ts'
 
-type Turn = { text: string; toolUse?: { name: string; input: unknown } }
+type Turn = { text: string; toolUse?: { name: string; input: unknown }; refusal?: boolean; thinking?: number }
 
 // Fake client: each request streams one scripted turn and records its params.
 function fakeClient(turns: Turn[]) {
   const requests: Record<string, unknown>[] = []
   const client = {
-    beta: { messages: {
+    messages: {
       stream(params: Record<string, unknown>) {
         requests.push(structuredClone(params))
         const turn = turns[requests.length - 1]
@@ -21,12 +21,12 @@ function fakeClient(turns: Turn[]) {
           finalMessage: () =>
             Promise.resolve({
               content,
-              stop_reason: turn.toolUse ? 'tool_use' : 'end_turn',
-              usage: { input_tokens: 10, output_tokens: 2 },
+              stop_reason: turn.refusal ? 'refusal' : turn.toolUse ? 'tool_use' : 'end_turn',
+              usage: { input_tokens: 10, output_tokens: 2, output_tokens_details: { thinking_tokens: turn.thinking ?? 0 } },
             }),
         }
       },
-    } },
+    },
   }
   return { client: client as unknown as Anthropic, requests }
 }
@@ -75,12 +75,19 @@ Deno.test('no tools: single request without tool params', async () => {
   assertEquals('tools' in requests[0], false)
 })
 
-Deno.test('request uses the single chat model setting, low effort and server-side fallback', async () => {
-  const { client, requests } = fakeClient([{ text: 'Merhaba' }])
-  await streamReply(client, 'sys', [{ role: 'user', content: 'selam' }], [], () => {}, () =>
+Deno.test('request uses the single chat model setting and low effort, no fallback model', async () => {
+  const { client, requests } = fakeClient([{ text: 'Merhaba', thinking: 1 }])
+  const r = await streamReply(client, 'sys', [{ role: 'user', content: 'selam' }], [], () => {}, () =>
     Promise.resolve({ ok: true, message: '' }))
   assertEquals(requests[0].model, CLAUDE_MODEL)
   assertEquals(requests[0].output_config, { effort: 'low' })
-  assertEquals(requests[0].fallbacks, 'default')
-  assertEquals(requests[0].betas, ['server-side-fallback-2026-07-01'])
+  assertEquals('fallbacks' in requests[0] || 'betas' in requests[0], false)
+  assertEquals(r.thinkingTokens, 1)
+})
+
+Deno.test('a refusal stops the reply and is flagged', async () => {
+  const { client, requests } = fakeClient([{ text: 'Bu', toolUse: { name: 'iletisim_talebi_olustur', input: {} }, refusal: true }])
+  const r = await streamReply(client, 'sys', [{ role: 'user', content: 'x' }], [tool], () => {}, () =>
+    Promise.resolve({ ok: true, message: '' }))
+  assertEquals([r.refused, requests.length, r.toolCalls.length], [true, 1, 0])
 })

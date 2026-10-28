@@ -346,17 +346,37 @@ export async function guardedReply(
 ): Promise<ReplyResult & { checks: GuardCheck[] }> {
   const noTool = () => Promise.resolve({ ok: false, message: 'Bilinmeyen araç' })
   const first = await streamReply(anthropic, system, messages, [], () => {}, noTool)
+  if (first.refused) return { ...first, checks: [] }
   const firstCheck = await impliesPromise(anthropic, message, first.text)
   if (!firstCheck.promise) return { ...first, checks: [firstCheck] }
   const second = await streamReply(anthropic, system + RETRY_NOTE, messages, [], () => {}, noTool)
   const tokens = {
     inputTokens: first.inputTokens + second.inputTokens,
     outputTokens: first.outputTokens + second.outputTokens,
+    thinkingTokens: first.thinkingTokens + second.thinkingTokens,
     toolCalls: [],
   }
+  if (second.refused) return { ...tokens, refused: true, text: second.text, checks: [firstCheck] }
   const secondCheck = await impliesPromise(anthropic, message, second.text)
   const checks = [firstCheck, secondCheck]
   return secondCheck.promise
-    ? { ...tokens, checks, text: contactRedirect(bot) }
-    : { ...tokens, checks, text: second.text }
+    ? { ...tokens, refused: false, checks, text: contactRedirect(bot) }
+    : { ...tokens, refused: false, checks, text: second.text }
+}
+
+// What is still sent after the reply (`send`) and what is stored (`content`).
+// `streamed`: the reply's text already went out chunk by chunk. A refusal
+// becomes the fixed redirect only (the stored message replaces what was shown).
+export function finishReply(
+  bot: BusinessContact & { lead_capture_enabled: boolean },
+  message: string,
+  reply: ReplyResult,
+  streamed: boolean,
+): { send: string; content: string } {
+  if (reply.refused) {
+    const fixed = contactRedirect(bot)
+    return { send: (streamed && reply.text ? '\n\n' : '') + fixed, content: fixed }
+  }
+  const suffix = redirectSuffix(bot, message, reply.text)
+  return { send: (streamed ? '' : reply.text) + suffix, content: reply.text + suffix }
 }

@@ -103,7 +103,7 @@ supabase functions deploy import-site
 - **Teşhis:** `chat` cevabında `Server-Timing: retrieval;dur=<ms>;desc="<skorlar veya hata>"` header'ı var (sadece bot sahibi; public-chat'te YOK).
 - **Gecikme:** belgeli botta arama ~300–900 ms (medyan ~580 ms), belgesiz botta ~0.
 - **Model değişirse:** tüm belgeler yeniden embed edilmeli (reprocess betiği) ve eşik rag-eval ile yeniden kalibre edilmeli. voyage-3/3.5 Voyage'ın 200M ücretsiz token kapsamında DEĞİL; voyage-4 kapsamda.
-- **Voyage limiti:** hesapta ödeme yöntemi yoksa dakikada 3 istek / 10K token (429). Testleri buna göre yavaşlat; rag-eval ve reprocess betikleri 429'da bekleyip tekrar dener.
+- **Voyage limiti:** hesapta kart tanımlı (Ekim 2026), testler beklemesiz çalışabilir. Kart yokken sınır dakikada 3 istek / 10K token idi (429). Betikler yine de 429'da bekleyip tekrar dener (rag-eval, reprocess); 429 sonucu ölçüme sayılmaz.
 
 ## Tool Use (Faz 2, v0.1)
 

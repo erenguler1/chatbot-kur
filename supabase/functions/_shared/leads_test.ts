@@ -1,6 +1,6 @@
 import { assert, assertEquals, assertFalse, assertStringIncludes } from 'jsr:@std/assert@1'
 import type Anthropic from 'npm:@anthropic-ai/sdk'
-import { contactRedirect, finishReply, guardedReply, isExplicitYes, isPromiseVerdict, needsReplyGuard, isValidEmail, kvkkSentence, normalizePhone, redirectSuffix, validateLead, wantsContact, type LeadContext } from './leads.ts'
+import { contactRedirect, conversationLeads, finishReply, maskLeadName, guardedReply, isExplicitYes, isPromiseVerdict, needsReplyGuard, isValidEmail, kvkkSentence, normalizePhone, redirectSuffix, validateLead, wantsContact, type LeadContext } from './leads.ts'
 
 const BUSINESS = 'Makas Kuaför'
 
@@ -223,4 +223,40 @@ Deno.test('finishReply: buffered text is sent with the lead-off redirect; stream
   assertEquals(buffered.content, `Bizi arayın.\n\n${contactRedirect(off)}`)
   assertEquals(buffered.send, buffered.content)
   assertEquals(finishReply({ ...off, lead_capture_enabled: true }, 'Saat kaçta?', reply, true), { send: '', content: 'Bizi arayın.' })
+})
+
+// ---- Leads already saved in this conversation (prompt fact) ----
+
+Deno.test('maskLeadName keeps the first name, shortens the rest', () => {
+  assertEquals(maskLeadName('Ayşe Yılmaz'), 'Ayşe Y.')
+  assertEquals(maskLeadName('  Mehmet  ali kaya '), 'Mehmet A. K.')
+  assertEquals(maskLeadName('İsmail'), 'İsmail')
+  assertEquals(maskLeadName('Can ışık'), 'Can I.')
+})
+
+// Minimal stand-in for client.from('leads').select().eq().order().
+function fakeLeadsClient(result: { data: unknown; error: { message: string } | null }) {
+  const calls: unknown[][] = []
+  const query = {
+    select: (...a: unknown[]) => (calls.push(['select', ...a]), query),
+    eq: (...a: unknown[]) => (calls.push(['eq', ...a]), query),
+    order: (...a: unknown[]) => (calls.push(['order', ...a]), Promise.resolve(result)),
+  }
+  const client = { from: (t: string) => (calls.push(['from', t]), query) }
+  return { client: client as unknown as Parameters<typeof conversationLeads>[0], calls }
+}
+
+Deno.test('conversationLeads: masked names and Istanbul time, this conversation only', async () => {
+  const { client, calls } = fakeLeadsClient({
+    data: [{ name: 'Ayşe Yılmaz', created_at: '2026-10-28T20:41:05Z' }, { name: 'Mehmet Kaya', created_at: '2026-10-28T20:42:59Z' }],
+    error: null,
+  })
+  assertEquals(await conversationLeads(client, 'conv-1'), [{ name: 'Ayşe Y.', time: '23:41' }, { name: 'Mehmet K.', time: '23:42' }])
+  assertEquals(calls[0], ['from', 'leads'])
+  assertEquals(calls[2], ['eq', 'conversation_id', 'conv-1'])
+})
+
+Deno.test('conversationLeads: a failed query is null (unknown), not an empty list', async () => {
+  const { client } = fakeLeadsClient({ data: null, error: { message: 'timeout' } })
+  assertEquals(await conversationLeads(client, 'conv-1'), null)
 })

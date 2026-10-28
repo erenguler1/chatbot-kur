@@ -4,7 +4,7 @@ import { buildSystemPrompt } from '../_shared/prompt.ts'
 import { retrieveDocuments, sourcesForAnswer } from '../_shared/retrieval.ts'
 import { isNoMatchAnswer, recordUnanswered } from '../_shared/unanswered.ts'
 import { streamReply } from '../_shared/claude.ts'
-import { createLead, finishReply, guardedReply, LEAD_TOOL, LEAD_TOOL_NAME, needsReplyGuard, type LeadContext } from '../_shared/leads.ts'
+import { conversationLeads, createLead, finishReply, guardedReply, LEAD_TOOL, LEAD_TOOL_NAME, type LeadContext, needsReplyGuard } from '../_shared/leads.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -179,6 +179,9 @@ Deno.serve(async (req: Request) => {
 
     const conversationId = conversation.id
 
+    // Which leads this conversation already has (prompt fact, rule 6d).
+    const leadsPromise = bot.lead_capture_enabled ? conversationLeads(supabase, conversationId) : Promise.resolve([])
+
     const { data: previousMessages, error: histError } = await supabase
       .from('messages')
       .select('role, content')
@@ -194,8 +197,8 @@ Deno.serve(async (req: Request) => {
       .slice()
       .reverse()
 
-    const retrieval = await retrievalPromise
-    const systemPrompt = buildSystemPrompt(bot, qaPairs ?? [], retrieval)
+    const [retrieval, leads] = await Promise.all([retrievalPromise, leadsPromise])
+    const systemPrompt = buildSystemPrompt(bot, qaPairs ?? [], retrieval, leads)
 
     const { error: userMsgError } = await supabase.from('messages').insert({
       conversation_id: conversationId,

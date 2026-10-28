@@ -222,6 +222,43 @@ export async function createLead(
   }
 }
 
+// ---- Leads already saved in this conversation (prompt fact) -----------------
+// History keeps text only, so on a later turn the model saw its own "iletildi"
+// with no tool call behind it; Sonnet 5.5 then took it back and told customers
+// their saved requests never reached the business. The server states which
+// leads exist instead. Deleted leads count: they were still sent.
+
+export interface ConversationLead {
+  name: string // masked: first name + initials ("Ayşe Y.")
+  time: string // HH:MM, Europe/Istanbul
+}
+
+export function maskLeadName(name: string): string {
+  const [first, ...rest] = name.trim().split(/\s+/)
+  return [first, ...rest.map((w) => `${w.charAt(0).toLocaleUpperCase('tr')}.`)].join(' ')
+}
+
+const leadTime = (iso: string) =>
+  new Date(iso).toLocaleTimeString('tr-TR', { timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit' })
+
+// null when the query fails: the prompt then says the list is unknown, so the
+// model neither confirms nor denies earlier requests.
+export async function conversationLeads(
+  client: SupabaseClient,
+  conversationId: string,
+): Promise<ConversationLead[] | null> {
+  const { data, error } = await client
+    .from('leads')
+    .select('name, created_at')
+    .eq('conversation_id', conversationId)
+    .order('created_at', { ascending: true })
+  if (error) {
+    console.error('conversation leads not loaded:', error.message)
+    return null
+  }
+  return (data ?? []).map((l: { name: string; created_at: string }) => ({ name: maskLeadName(l.name), time: leadTime(l.created_at) }))
+}
+
 // ---- Lead capture off: fixed redirect ---------------------------------------
 // The prompt tells the model not to promise anything, but a model can still
 // slip ("ekibimiz size dönecek"). So when the customer asks to be contacted

@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react'
+import { WIDGET_ERROR_MESSAGE, widgetErrorMessage } from '../lib/widgetError'
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string
@@ -56,18 +57,13 @@ export function usePublicStreamingChat(): UsePublicStreamingChatResult {
         )
 
         if (!response.ok) {
-          const errorBody = (await response.json().catch(() => ({}))) as {
-            error?: unknown
-          }
-          const message =
-            typeof errorBody.error === 'string'
-              ? errorBody.error
-              : 'Bot cevap veremedi'
-          throw new Error(message)
+          const errorBody: unknown = await response.json().catch(() => null)
+          setError(widgetErrorMessage(response.status, errorBody))
+          return
         }
 
         if (!response.body) {
-          throw new Error('Stream alınamadı')
+          throw new Error('no stream')
         }
 
         const reader = response.body.getReader()
@@ -112,18 +108,14 @@ export function usePublicStreamingChat(): UsePublicStreamingChatResult {
                 input_tokens: inputTokens,
                 output_tokens: outputTokens,
               })
-            } else if (
-              data.type === 'error' &&
-              typeof data.message === 'string'
-            ) {
-              throw new Error(data.message)
+            } else if (data.type === 'error') {
+              // The detail is in the function log; the customer gets the fixed sentence.
+              throw new Error('stream error')
             }
           }
         }
-      } catch (err) {
-        setError(
-          err instanceof Error ? err.message : 'Beklenmedik bir hata oluştu',
-        )
+      } catch {
+        setError(WIDGET_ERROR_MESSAGE)
       } finally {
         setIsStreaming(false)
       }

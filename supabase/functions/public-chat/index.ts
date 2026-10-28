@@ -1,6 +1,7 @@
 import Anthropic from 'npm:@anthropic-ai/sdk'
 import { createClient } from 'npm:@supabase/supabase-js'
 import { buildSystemPrompt } from '../_shared/prompt.ts'
+import { CUSTOMER_ERROR_MESSAGE } from '../_shared/errors.ts'
 import { retrieveDocuments, sourcesForAnswer } from '../_shared/retrieval.ts'
 import { isNoMatchAnswer, recordUnanswered } from '../_shared/unanswered.ts'
 import { streamReply } from '../_shared/claude.ts'
@@ -39,6 +40,18 @@ function jsonResponse(body: Record<string, unknown>, status: number): Response {
   })
 }
 
+// Any server or model failure: the detail goes to the log, the customer gets
+// the fixed sentence (never a raw database or API error).
+function serverError(where: string, detail: unknown): Response {
+  console.error(`public-chat ${where}:`, detail)
+  return jsonResponse({ error: CUSTOMER_ERROR_MESSAGE }, 500)
+}
+
+function streamError(where: string, detail: unknown): Record<string, unknown> {
+  console.error(`public-chat ${where}:`, detail)
+  return { type: 'error', message: CUSTOMER_ERROR_MESSAGE }
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
@@ -50,7 +63,7 @@ Deno.serve(async (req: Request) => {
     const anthropicKey = Deno.env.get('ANTHROPIC_API_KEY')
 
     if (!supabaseUrl || !serviceRoleKey || !anthropicKey) {
-      return jsonResponse({ error: 'Sunucu yapılandırması eksik' }, 500)
+      return serverError('config', 'missing env')
     }
 
     let body: PublicChatRequestBody
@@ -108,7 +121,7 @@ Deno.serve(async (req: Request) => {
       .order('created_at', { ascending: true })
 
     if (qaError) {
-      return jsonResponse({ error: 'Bilgi tabanı yüklenemedi' }, 500)
+      return serverError('qa_pairs', qaError)
     }
 
     const rateLimitSince = new Date(
@@ -150,7 +163,7 @@ Deno.serve(async (req: Request) => {
       .maybeSingle()
 
     if (findError) {
-      return jsonResponse({ error: 'Sohbet bulunamadı' }, 500)
+      return serverError('find conversation', findError)
     }
 
     if (existing) {
@@ -168,13 +181,13 @@ Deno.serve(async (req: Request) => {
         .single()
 
       if (createError || !newConv) {
-        return jsonResponse({ error: 'Sohbet oluşturulamadı' }, 500)
+        return serverError('create conversation', createError ?? 'no row')
       }
       conversation = newConv as ConversationRow
     }
 
     if (!conversation) {
-      return jsonResponse({ error: 'Sohbet hazırlanamadı' }, 500)
+      return serverError('conversation', 'missing')
     }
 
     const conversationId = conversation.id
@@ -190,7 +203,7 @@ Deno.serve(async (req: Request) => {
       .limit(20)
 
     if (histError) {
-      return jsonResponse({ error: 'Geçmiş yüklenemedi' }, 500)
+      return serverError('history', histError)
     }
 
     const history: HistoryMessage[] = ((previousMessages ?? []) as HistoryMessage[])
@@ -207,7 +220,7 @@ Deno.serve(async (req: Request) => {
     })
 
     if (userMsgError) {
-      return jsonResponse({ error: 'Mesaj kaydedilemedi' }, 500)
+      return serverError('user message', userMsgError)
     }
 
     if (conversation.title === 'Yeni sohbet' && history.length === 0) {
@@ -276,9 +289,7 @@ Deno.serve(async (req: Request) => {
           const outputTokens = reply.outputTokens
 
           if (!assistantContent) {
-            controller.enqueue(
-              sseEvent({ type: 'error', message: 'Bot cevap üretmedi' }),
-            )
+            controller.enqueue(sseEvent(streamError('reply', 'empty reply')))
             return
           }
 
@@ -292,9 +303,7 @@ Deno.serve(async (req: Request) => {
           })
 
           if (insertError) {
-            controller.enqueue(
-              sseEvent({ type: 'error', message: 'Cevap kaydedilemedi' }),
-            )
+            controller.enqueue(sseEvent(streamError('assistant message', insertError)))
             return
           }
 
@@ -317,8 +326,7 @@ Deno.serve(async (req: Request) => {
             }),
           )
         } catch (err) {
-          const message = err instanceof Error ? err.message : 'Bilinmeyen hata'
-          controller.enqueue(sseEvent({ type: 'error', message }))
+          controller.enqueue(sseEvent(streamError('stream', err)))
         } finally {
           controller.close()
         }
@@ -335,12 +343,6 @@ Deno.serve(async (req: Request) => {
       },
     })
   } catch (error) {
-    console.error('public-chat error:', error)
-    return jsonResponse(
-      {
-        error: error instanceof Error ? error.message : 'Beklenmedik hata',
-      },
-      500,
-    )
+    return serverError('unexpected', error)
   }
 })

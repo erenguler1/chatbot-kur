@@ -56,7 +56,7 @@ pg_cron: `purge-unanswered-questions` her gece 03:17'de 90 günden eski sorular�
 `supabase/functions/` altında:
 
 - **`chat/`** — authenticated streaming chat. JWT verify.
-- **`public-chat/`** — anonim widget streaming chat. `--no-verify-jwt` flag ile deploy. service_role ile RLS bypass.
+- **`public-chat/`** — anonim widget streaming chat. `--no-verify-jwt` flag ile deploy. service_role ile RLS bypass. Sunucu/model hatalarında müşteriye yalnızca sabit cümle gider (`_shared/errors.ts` `CUSTOMER_ERROR_MESSAGE`), ayrıntı log'a; widget da (`src/lib/widgetError.ts`) yalnızca 403 (bot kapalı) ve 429 (hız sınırı) metnini gösterir, gerisi sabit cümle. Ham API hatası ("credit balance too low") bir kez widget'a düşmüştü.
 - **`public-get-messages/`** — anonim history endpoint. `--no-verify-jwt`. Kolonları açıkça seçer (`messages.sources` müşteriye gitmez).
 - **`import-site/`** (Faz 2, v0.3) — JWT ile; "Web sitesinden ekle". `start` (robots.txt + sitemap/bağlantılardan en çok 30 sayfa) → `step` (her çağrıda 3 sayfa; Crawl-delay varsa 1 sayfa + bekleme, sunucuda da zorlanır; Voyage 429'da sayfalar sıraya geri döner, `retry_after`) → `rescan` (aynı URL'nin kaynağını günceller, artık bulunmayan sayfaları siler). İşi tarayıcı sürer (`useSiteImports`), sekme açılınca yarım kalanı sürdürür.
 - **`embed-document/`** (Faz 2) — JWT ile; bot sahipliğini doğrular, orijinal metni `document_sources`'a, parçaları `documents`'a yazar. `{ reprocess: upload_id }` modu belgeyi orijinal metinden güncel chunker ile yeniden parçalar (bot sahibi veya service_role JWT'si; admin kontrolü JWT `role` claim'iyle — fonksiyon `--no-verify-jwt` ile deploy EDİLMEMELİ, yoksa bu kontrol güvensiz olur).

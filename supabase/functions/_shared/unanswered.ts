@@ -8,25 +8,21 @@ import { getEmbeddings } from './voyage.ts'
 
 const MAX_QUESTION_CHARS = 500
 
-const words = (s: string) =>
-  s.toLocaleLowerCase('tr').split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3)
+// The prompt asks for no_match_message verbatim, optionally after a short
+// greeting ("Merhaba! 😊"). Only that counts: the message itself, starting
+// within the first MAX_LEAD_IN characters. A word-overlap match (v0.3) also hit
+// real answers whose sign-off shares words with the message ("Başka bir
+// sorunuz varsa yardımcı olmaktan…"): their sources were hidden and the
+// question was logged as unanswered.
+const MAX_LEAD_IN = 60
 
-// Share of the no-match message's words that must appear in the answer.
-const NO_MATCH_OVERLAP = 0.6
+const squash = (s: string) => s.replace(/\s+/g, ' ').trim()
 
-// The prompt asks for no_match_message verbatim when neither Q&A nor documents
-// cover the question, but the model sometimes rewords it ("Bu soruyu ekibimize
-// iletiyorum"). So besides an exact hit, most of the message's words matching
-// on a 5-letter stem ("soruya" ~ "soruyu") counts too.
 export function isNoMatchAnswer(answer: string, noMatchMessage: string): boolean {
-  const msg = noMatchMessage.trim()
+  const msg = squash(noMatchMessage)
   if (msg.length === 0) return false
-  if (answer.includes(msg)) return true
-  const target = words(msg)
-  if (target.length < 3) return false
-  const answerWords = words(answer)
-  const hits = target.filter((t) => answerWords.some((w) => w.startsWith(t.slice(0, 5)))).length
-  return hits / target.length >= NO_MATCH_OVERLAP
+  const at = squash(answer).indexOf(msg)
+  return at >= 0 && at <= MAX_LEAD_IN
 }
 
 const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}/gu

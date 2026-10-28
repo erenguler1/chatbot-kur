@@ -215,3 +215,4 @@ Yoksa hard refresh 404 verir.
 - DB değişiklikleri migration dosyası olarak
 - Console.log production'da bırakma
 - Hata mesajları kullanıcıya Türkçe ve anlaşılır
+- Commit mesajlarına ve PR açıklamalarına AI imzası/co-author satırı ekleme (`Co-Authored-By: Claude`, `Claude-Session`, `Generated with Claude Code` vb. YOK)

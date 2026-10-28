@@ -5,8 +5,18 @@
 import type Anthropic from 'npm:@anthropic-ai/sdk'
 import type { ToolOutcome } from './leads.ts'
 
-export const CLAUDE_MODEL = 'claude-sonnet-4-5-20250929' // Faz 1 lock
-const MAX_TOKENS = 1024
+// The chat model, for chat and public-chat (the only place it is set; the
+// reply guard's model is GUARD_MODEL in leads.ts). Changing it: re-run the
+// measurements listed in AGENTS.md (Anthropic API → Model değişirse).
+export const CLAUDE_MODEL = 'claude-sonnet-5-5'
+// Sonnet 5.5 thinks before almost every reply from `medium` up; at `low` it
+// skips thinking on most simple questions (time to first token).
+const EFFORT = 'low'
+// Thinking counts toward max_tokens too.
+const MAX_TOKENS = 4096
+// On a policy decline the API reruns the request on another model (Claude API
+// only; retries cyber / frontier_llm declines).
+const FALLBACK_BETA = 'server-side-fallback-2026-07-01'
 // Tool rounds per reply; the last request may not call tools, so the reply
 // always ends in text.
 const MAX_TOOL_ROUNDS = 2
@@ -21,7 +31,7 @@ export interface ReplyResult {
 export async function streamReply(
   anthropic: Anthropic,
   system: string,
-  history: Anthropic.MessageParam[],
+  history: Anthropic.Beta.BetaMessageParam[],
   tools: Anthropic.Tool[],
   onText: (text: string) => void,
   runTool: (name: string, input: unknown) => Promise<ToolOutcome>,
@@ -31,9 +41,12 @@ export async function streamReply(
 
   for (let round = 0; ; round++) {
     const lastRound = round === MAX_TOOL_ROUNDS
-    const stream = anthropic.messages.stream({
+    const stream = anthropic.beta.messages.stream({
       model: CLAUDE_MODEL,
       max_tokens: MAX_TOKENS,
+      output_config: { effort: EFFORT },
+      betas: [FALLBACK_BETA],
+      fallbacks: 'default',
       system,
       messages,
       ...(tools.length > 0 ? { tools, ...(lastRound ? { tool_choice: { type: 'none' as const } } : {}) } : {}),

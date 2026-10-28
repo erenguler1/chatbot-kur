@@ -18,7 +18,7 @@ Bu dosya, ChatBotKur projesi üzerinde çalışan AI agent'ların (Claude Code, 
 - **UI:** Radix UI (Dialog, AlertDialog, Dropdown) + Lucide Icons — shadcn/ui KULLANILMIYOR
 - **Router:** React Router v7
 - **Backend:** Supabase (project ref: ddsaqzfjcisakwfambmv, Frankfurt)
-- **AI:** Anthropic Claude Sonnet 4.5 (`claude-sonnet-4-5-20250929`), streaming SSE
+- **AI:** Anthropic Claude Sonnet 5.5 (`claude-sonnet-5-5`, Ekim 2026; Sonnet 4.5 30 Kasım 2026'da kapandı), streaming SSE; cevap denetimi `claude-haiku-5-5`
 - **Embeddings (Faz 2):** Voyage AI `voyage-4`, 1024 boyut, pgvector (hnsw, cosine)
 - **Deploy:** Vercel (auto-deploy on push to main)
 
@@ -134,7 +134,8 @@ supabase functions deploy import-site
 ## Anthropic API
 
 - **API key:** `ANTHROPIC_API_KEY` Supabase secrets'ta. Frontend'de YOK.
-- **Model:** `claude-sonnet-4-5-20250929` (Faz 1'de kilitlendi, değiştirilmesin)
+- **Model:** `claude-sonnet-5-5` — TEK yer: `_shared/claude.ts` `CLAUDE_MODEL` (chat + public-chat `streamReply` üzerinden kullanır). Ölçüm yapmadan değiştirme. Aynı dosyada: `effort: 'low'` (5.5 `medium`'dan itibaren neredeyse her cevaptan önce düşünür → ilk token gecikir), `max_tokens` 4096 (düşünme de sayılır), reddetmede sunucu tarafı yedek (`fallbacks: 'default'`, beta `server-side-fallback-2026-07-01`; bu yüzden `anthropic.beta.messages.stream`). Cevap denetimi modeli ayrı: `GUARD_MODEL` (`_shared/leads.ts`, `claude-haiku-5-5`).
+- **Model değişirse (sohbet modeli):** eskisi canlıdayken "önce", deploy sonrası "sonra" ölçümü al ve yan yana karşılaştır: (1) uçtan uca RAG — rag-eval veri setinin 36 sorusu + 106 olumsuz örnek gerçek `chat` üzerinden (isabet, yanlış eşleşme, kaynak); `scripts/rag-eval` YALNIZCA Voyage aramasını ölçer, sohbet modelinden bağımsızdır; (2) kapalı mod 12 iletişim ifadesi × 3 (söz, sabit cümleye düşme); (3) açık mod talep akışı (KVKK, onay, 4. talep reddi); (4) gecikme, tek tek gönderilerek. RAG eşiği (0,40) Voyage puanıdır, sohbet modeline bağlı değildir.
 - **Pattern:** Anthropic SDK ile streaming SSE. Chunk'lar Edge Function'dan frontend'e ReadableStream ile aktarılır.
 - **Token log:** Her mesaj `input_tokens` ve `output_tokens` `messages` tablosuna yazılır.
 

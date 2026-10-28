@@ -145,22 +145,23 @@ Deno.test('reply guard verdict: only a clear "hayır" passes', () => {
   assert(isPromiseVerdict('Bence hayır'))
 })
 
-// Fake client: `replies` feed messages.stream (the bot), `verdicts` feed
+// Fake client: `replies` feed beta.messages.stream (the bot), `verdicts` feed
 // messages.create (the guard model; 'throw' = API error).
 function fakeAnthropic(replies: string[], verdicts: string[]) {
   const calls = { stream: 0, create: 0, systems: [] as string[] }
-  const client = {
-    messages: {
-      stream(params: { system: string }) {
-        const text = replies[calls.stream++]
-        calls.systems.push(params.system)
-        return {
-          async *[Symbol.asyncIterator]() {
-            yield { type: 'content_block_delta', delta: { type: 'text_delta', text } }
-          },
-          finalMessage: () => Promise.resolve({ stop_reason: 'end_turn', content: [], usage: { input_tokens: 10, output_tokens: 5 } }),
-        }
+  function botStream(params: { system: string }) {
+    const text = replies[calls.stream++]
+    calls.systems.push(params.system)
+    return {
+      async *[Symbol.asyncIterator]() {
+        yield { type: 'content_block_delta', delta: { type: 'text_delta', text } }
       },
+      finalMessage: () => Promise.resolve({ stop_reason: 'end_turn', content: [], usage: { input_tokens: 10, output_tokens: 5 } }),
+    }
+  }
+  const client = {
+    beta: { messages: { stream: botStream } },
+    messages: {
       create() {
         const v = verdicts[calls.create++]
         return v === 'throw' ? Promise.reject(new Error('down')) : Promise.resolve({ content: [{ type: 'text', text: v }] })

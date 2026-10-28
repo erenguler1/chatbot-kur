@@ -1,6 +1,6 @@
 import { assertEquals } from 'jsr:@std/assert@1'
 import type Anthropic from 'npm:@anthropic-ai/sdk'
-import { streamReply } from './claude.ts'
+import { CLAUDE_MODEL, streamReply } from './claude.ts'
 
 type Turn = { text: string; toolUse?: { name: string; input: unknown } }
 
@@ -8,7 +8,7 @@ type Turn = { text: string; toolUse?: { name: string; input: unknown } }
 function fakeClient(turns: Turn[]) {
   const requests: Record<string, unknown>[] = []
   const client = {
-    messages: {
+    beta: { messages: {
       stream(params: Record<string, unknown>) {
         requests.push(structuredClone(params))
         const turn = turns[requests.length - 1]
@@ -26,7 +26,7 @@ function fakeClient(turns: Turn[]) {
             }),
         }
       },
-    },
+    } },
   }
   return { client: client as unknown as Anthropic, requests }
 }
@@ -73,4 +73,14 @@ Deno.test('no tools: single request without tool params', async () => {
     Promise.resolve({ ok: true, message: '' }))
   assertEquals(r.text, 'Merhaba')
   assertEquals('tools' in requests[0], false)
+})
+
+Deno.test('request uses the single chat model setting, low effort and server-side fallback', async () => {
+  const { client, requests } = fakeClient([{ text: 'Merhaba' }])
+  await streamReply(client, 'sys', [{ role: 'user', content: 'selam' }], [], () => {}, () =>
+    Promise.resolve({ ok: true, message: '' }))
+  assertEquals(requests[0].model, CLAUDE_MODEL)
+  assertEquals(requests[0].output_config, { effort: 'low' })
+  assertEquals(requests[0].fallbacks, 'default')
+  assertEquals(requests[0].betas, ['server-side-fallback-2026-07-01'])
 })

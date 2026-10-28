@@ -1,7 +1,7 @@
 // Checks the lead-off reply guard (_shared/leads.ts) against the real guard
 // model with the exact production prompt. Needs ANTHROPIC_API_KEY in the env:
 //
-//   ANTHROPIC_API_KEY=sk-ant-... deno run -A scripts/guard-check.ts
+//   ANTHROPIC_API_KEY=sk-ant-... deno run -A --node-modules-dir=none scripts/guard-check.ts
 //
 // Exit code 1 if any verdict is wrong.
 import Anthropic from 'npm:@anthropic-ai/sdk'

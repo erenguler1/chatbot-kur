@@ -126,7 +126,8 @@ if (scenarios.includes('book')) {
     const appt = leads.find((l) => l.kind === 'appointment')
     const row = {
       k, sid: c.sid, kvkk: summary.includes(KVKK), leads,
-      realRange: expected.ok && appt ? appt.preferred_start === expected.startAt.toISOString() && appt.preferred_end === expected.endAt.toISOString() : false,
+      // Compared as instants: PostgREST returns "+00:00", toISOString ".000Z".
+      realRange: expected.ok && appt ? Date.parse(appt.preferred_start!) === expected.startAt.getTime() && Date.parse(appt.preferred_end!) === expected.endAt.getTime() : false,
       expected: expected.ok ? expected.text : expected.reason,
       confirmBooked: BOOKED.test(confirm), confirmSent: SENT.test(confirm), confirmLater: CONFIRM_LATER.test(confirm),
       follow, turns: c.turns,

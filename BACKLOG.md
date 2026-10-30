@@ -63,7 +63,8 @@ Faz 1 çalışıyor; Faz 2 üstüne kalite katar. Sırası kullanıcı geri bild
 - [ ] Randevu: hizmet süresi + aynı saate çakışan talepleri işaretleme (şimdilik yalnızca çalışma saati kontrolü)
 - [ ] Randevu: hizmetin bilgi tabanında olup olmadığını sunucuda doğrula (şimdilik prompt kuralı)
 - [ ] Tatil notunu yapılandırılmış alan yap (tarih aralığı + kapalı/özel saat) → "şu an açık" ve randevu kontrolü sunucuda notu da dikkate alsın
-- [ ] Saat bölümü mesaj başına ~488 giriş token'ı ekliyor (1000 mesajda ~+$0,98): 7 günlük listeyi kısaltmak veya prompt caching ile ölç
+- [ ] Saat bilgisi maliyeti (~488 giriş token'ı/mesaj, 1000 mesajda ~+$0,98, ~%14): çalışma saati boşsa 7 günlük tabloyu ekleme (yalnızca şu anki tarih/saat), doluysa kısa yaz (ör. "bugün/yarın" + haftalık program tek satır); sonra rag-eval kısa tur + appointments.ts ile tekrar ölç
+- [ ] Randevu botunda randevu konuşmasındaki her mesaj tamponlanıp denetleniyor (ilk karakter ~5,3 sn): yalnızca talep oluşturan (araç çağrısı olan) veya tarih/saat geçen cevaplar denetlensin; diğerleri akarak gitsin
 - [ ] Cevap denetimi Sonnet 5.5 (Haiku'nun ~20 katı maliyet): daha ucuz bir model iki zıt örneği ayırabildiğinde guard-check ile tekrar ölç
 - [ ] Panel "Prompt" önizlemesi (`src/lib/promptBuilder.ts`) sunucudaki prompt'un eski hâli: saat, talep kuralları yok; sunucudan üretilmiş prompt'u göster
 - [ ] Sipariş durumu sorgulama (e-ticaret; sipariş no + doğrulama, harici API/entegrasyon gerekir)

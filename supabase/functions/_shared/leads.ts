@@ -481,13 +481,24 @@ export interface GuardCheck {
   verdict: string
 }
 
+// Thinking off for a one-word verdict. Sonnet 5.5 rejects "disabled" (400);
+// its off switch is "between_tools". `model` is for guard-check comparisons.
+const guardThinking = (model: string): Anthropic.ThinkingConfigParam =>
+  model === 'claude-sonnet-5-5' ? { type: 'between_tools' } : { type: 'disabled' }
+
 // Never throws; an API error counts as a promise (fail closed).
-export async function impliesPromise(anthropic: Anthropic, message: string, reply: string, kind: GuardKind = 'contact'): Promise<GuardCheck> {
+export async function impliesPromise(
+  anthropic: Anthropic,
+  message: string,
+  reply: string,
+  kind: GuardKind = 'contact',
+  model: string = GUARD_MODEL,
+): Promise<GuardCheck> {
   try {
     const res = await anthropic.messages.create({
-      model: GUARD_MODEL,
+      model,
       max_tokens: 16,
-      thinking: { type: 'disabled' },
+      thinking: guardThinking(model),
       output_config: { effort: 'low' },
       system: guardSystem(kind),
       messages: [{ role: 'user', content: `<musteri_mesaji>${tagSafe(message)}</musteri_mesaji>\n<chatbot_cevabi>${tagSafe(reply)}</chatbot_cevabi>` }],

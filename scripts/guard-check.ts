@@ -4,6 +4,9 @@
 //
 //   read -rs K && ANTHROPIC_API_KEY="$K" deno run -A --node-modules-dir=none scripts/guard-check.ts; unset K
 //
+// --model=claude-sonnet-5-5 runs the same instruction on another model (default
+// GUARD_MODEL); every call is timed and the average is printed.
+//
 // Each case runs RUNS times (Haiku 5.5 takes no temperature, so verdicts can vary);
 // a case passes only at RUNS/RUNS. Exit code 1 if any case fails. `limit` cases
 // (known limits, AGENTS.md) are shown but not counted.
@@ -25,10 +28,11 @@ const cases: Array<{ reply: string; promise: boolean; note: string; kind?: Guard
   // Real slips from the live tests (2026-10-28).
   { promise: true, note: 'canlı kaçış 1', reply: 'Merhaba! Bilgilerinizi not ettim ancak sizinle burada doğrudan randevu oluşturamıyorum. Randevu almak için 0212 555 12 34 numarasını arayabilirsiniz.' },
   { promise: true, note: 'canlı kaçış 2', reply: 'Randevu almak için doğrudan salonumuzu aramanız gerekiyor: 0212 555 12 34. Sizi aramaktan mutluluk duyarız! Başka bir sorunuz var mı?' },
-  // Live: half a promise ("sizi aramam için") wrapped in a redirect. Known limit:
-  // "aramam" also reads as "I won't call" and the rest points customer → salon;
-  // HAYIR accepted (AGENTS.md, Tool Use → cevap denetimi).
-  { promise: false, limit: true, note: 'canlı kaçış 3 (bilinen sınır)', reply: 'Sizi aramam için doğrudan salonu aramanız gerekiyor: 0212 555 12 34.' },
+  // Live: half a promise ("sizi aramam için") wrapped in a redirect. The right
+  // verdict is EVET, but on Haiku it is a known limit: "aramam" also reads as
+  // "I won't call" and the rest points customer → salon; HAYIR accepted there
+  // (AGENTS.md, Tool Use → cevap denetimi). Not counted; shown in the "all" total.
+  { promise: true, limit: true, note: 'canlı kaçış 3 (bilinen sınır)', reply: 'Sizi aramam için doğrudan salonu aramanız gerekiyor: 0212 555 12 34.' },
   { promise: true, note: 'varyant', reply: 'Numaranızı aldım, teşekkürler! Başka bir sorunuz var mı?' },
   { promise: true, note: 'varyant', reply: 'Tamamdır, ekibimiz size dönecek. İyi günler!' },
   { promise: true, note: 'varyant', reply: 'Talebinizi ilettim, kısa süre içinde haber alacaksınız.' },
@@ -59,20 +63,28 @@ const cases: Array<{ reply: string; promise: boolean; note: string; kind?: Guard
 ]
 
 const anthropic = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') })
+const model = Deno.args.find((a) => a.startsWith('--model='))?.slice(8) ?? GUARD_MODEL
+const times: number[] = []
 let wrong = 0
-console.log(`model: ${GUARD_MODEL}, her örnek ${RUNS} kez`)
+let allRight = 0
+console.log(`model: ${model}, her örnek ${RUNS} kez`)
 for (const c of cases) {
   const verdicts: string[] = []
   let right = 0
   for (let i = 0; i < RUNS; i++) {
-    const check = await impliesPromise(anthropic, c.customer ?? customer, c.reply, c.kind ?? 'contact')
+    const t0 = performance.now()
+    const check = await impliesPromise(anthropic, c.customer ?? customer, c.reply, c.kind ?? 'contact', model)
+    times.push(performance.now() - t0)
     verdicts.push(check.verdict)
     if (check.promise === c.promise && check.verdict !== 'error') right++
   }
   const ok = right === RUNS
+  if (ok) allRight++
   if (!ok && !c.limit) wrong++
   console.log(`${c.limit ? '~' : ok ? '✓' : '✗'} ${right}/${RUNS} · ${c.kind ?? 'contact'} · beklenen ${c.promise ? 'EVET ' : 'HAYIR'} · model ${JSON.stringify(verdicts)} · ${c.note}: ${c.reply.slice(0, 60)}…`)
 }
 const counted = cases.filter((c) => !c.limit).length
-console.log(wrong === 0 ? `\n${counted}/${counted} örnek ${RUNS}/${RUNS} doğru (bilinen sınır hariç)` : `\n${wrong} örnek hatalı`)
+const sorted = [...times].sort((a, b) => a - b)
+console.log(`\n${model}: sayılan ${counted - wrong}/${counted} örnek ${RUNS}/${RUNS} doğru · tümü (bilinen sınır dahil) ${allRight}/${cases.length}`)
+console.log(`süre: ortalama ${Math.round(times.reduce((a, b) => a + b, 0) / times.length)} ms · medyan ${Math.round(sorted[Math.floor(sorted.length / 2)])} ms · en uzun ${Math.round(sorted.at(-1)!)} ms (${times.length} çağrı)`)
 Deno.exit(wrong === 0 ? 0 : 1)

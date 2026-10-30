@@ -10,7 +10,7 @@ Bu dosya, ChatBotKur projesi üzerinde çalışan AI agent'ların (Claude Code, 
 - **Canlı:** https://chatbot-kur.vercel.app
 - **Repo:** github.com/erenguler1/chatbot-kur (private)
 - **Faz 1:** Tamamlandı (Mayıs 2026, `faz-1-v1.0` tag)
-- **Faz 2:** Devam ediyor — RAG (v0.3 canlıda: web sitesinden içe aktarma + cevaplanamayan sorular; v0.2: bölüm bazlı parçalama + PDF), Tool Use v0.1 canlıda (iletişim talebi), sırada Image, Voice, WhatsApp, MCP
+- **Faz 2:** Devam ediyor — RAG (v0.3 canlıda: web sitesinden içe aktarma + cevaplanamayan sorular; v0.2: bölüm bazlı parçalama + PDF), Tool Use v0.1 canlıda (iletişim talebi), v0.2 (çalışma saatleri + randevu talebi, `week-3-tools-v0.2`), sırada Image, Voice, WhatsApp, MCP
 
 ## Teknoloji Yığını (Faz 1'de kilitlendi)
 
@@ -24,11 +24,11 @@ Bu dosya, ChatBotKur projesi üzerinde çalışan AI agent'ların (Claude Code, 
 
 ## Veritabanı — Gerçek Şema
 
-Tablolar: `bots`, `qa_pairs`, `conversations`, `messages`, `document_sources` (RAG: yüklemenin ORİJİNAL metni, türü `text|pdf|url`, chunker'ı; web sayfasında `source_url`, `import_id`), `documents` (RAG: parça başına bir satır, `upload_id` → `document_sources.id`), `site_imports` (bir "Web sitesinden ekle" işlemi: sayfa listesi, ilerleme, robots.txt), `unanswered_questions` (maskelenmiş soru metni, embedding, `group_id`), `leads` (iletişim talepleri: ad, telefon/e-posta, not, `status new|contacted|closed`, `conversation_id`)
+Tablolar: `bots`, `qa_pairs`, `conversations`, `messages`, `document_sources` (RAG: yüklemenin ORİJİNAL metni, türü `text|pdf|url`, chunker'ı; web sayfasında `source_url`, `import_id`), `documents` (RAG: parça başına bir satır, `upload_id` → `document_sources.id`), `site_imports` (bir "Web sitesinden ekle" işlemi: sayfa listesi, ilerleme, robots.txt), `unanswered_questions` (maskelenmiş soru metni, embedding, `group_id`), `leads` (iletişim ve randevu talepleri: `kind contact|appointment`, ad, telefon/e-posta, not, randevuda `service` + `preferred_start/end` (gerçek aralık, timestamptz), `status new|contacted|closed`, `conversation_id`)
 View: `document_uploads` (security_invoker; Belgeler sekmesi listesi, `document_sources`'tan okur). RPC: `match_documents` (RAG araması), `claim_site_import_pages` / `release_site_import_pages` / `record_site_import_progress` (import-site adımları, sadece service_role), `record_unanswered_question` (anlam bazlı gruplayarak ekler).
 Belge silme: `document_sources.deleted_at` set edilir; trigger parçaları da soft-delete eder (018). Site kaldırma: `site_imports.deleted_at` → sayfaları → parçaları (019).
-pg_cron: `purge-unanswered-questions` her gece 03:17'de 90 günden eski soruları kalıcı siler (020); `purge-leads` 03:27'de 180 günden eski talepleri (022).
-`bots.lead_capture_enabled` (varsayılan true): iletişim talebi aracı açık/kapalı (022).
+pg_cron: `purge-unanswered-questions` her gece 03:17'de 90 günden eski soruları kalıcı siler (020); `purge-leads` 03:27'de 180 günden eski talepleri (022). İkisi de işletme sahibinin sildiği (`deleted_at` dolu) kayıtları süre beklemeden aynı gece fiziksel olarak siler (024, KVKK).
+`bots.lead_capture_enabled` (varsayılan true): iletişim talebi aracı açık/kapalı (022). `bots.appointment_capture_enabled` (varsayılan **false**): randevu talebi aracı (025). `bots.business_hours` (jsonb, NULL = tanımlı değil): `{days: [7; 0=Pazartesi; {open,close} | null], note}`, kapanış ≤ açılış ise ertesi güne sarkar (025).
 
 **Migration'lar `supabase db push` ile uygulanır** (Dashboard SQL Editor artık KULLANILMIYOR):
 - 001–013 elle çalıştırılmıştı; uzak geçmişe `supabase migration repair --status applied` ile işlendi. 014+ push ile geldi.
@@ -70,7 +70,11 @@ pg_cron: `purge-unanswered-questions` her gece 03:17'de 90 günden eski sorular�
   - `html.ts` — HTML'den ana içerik (deno-dom; menü/footer/çerez bandı/bağlantı yoğun bloklar atılır, başlıklar `## `)
   - `unanswered.ts` — no-match tespiti, kişisel veri maskeleme, soru kaydı
   - `claude.ts` — model sabiti + araçlı streaming döngüsü (`streamReply`; chat + public-chat)
-  - `leads.ts` — iletişim talebi aracı: tanım, KVKK cümlesi, sunucu doğrulaması (`validateLead`), kayıt (`createLead`)
+  - `leads.ts` — iletişim talebi aracı: tanım, KVKK cümlesi, ortak doğrulama (`confirmedCustomer`) ve kayıt + ortak sınır (`saveLead`), talep listesi (`conversationLeads`), sabit cümleler, cevap planı (`planReply`) ve denetim (`guardedReply`, `GUARD_MODEL`)
+  - `hours.ts` — İstanbul saati, çalışma saatleri (`parseBusinessHours`, `openStatus`), prompt bölümü (`hoursSection`), müşteri ifadesi → gerçek tarih/aralık (`resolveSlot`); saf, `now` parametreli
+  - `appointments.ts` — randevu araçları (`randevu_zamani_kontrol_et`, `randevu_talebi_olustur`), `validateAppointment`
+  - `tools.ts` — botun araç listesi (`botTools`) ve çalıştırıcı (`toolRunner`); chat + public-chat
+  - `text.ts` — `fold` (Türkçe harfleri katlama)
   - Testler: `cd supabase/functions && deno test _shared/`; frontend saf modülleri: `deno test src/lib/questionGroups_test.ts` (`*_test.ts` app build'inden hariç)
 
 **Kritik:** Public Edge Function'larda CORS preflight'ta `Access-Control-Allow-Headers`'a `apikey` eklemek zorunlu — yoksa browser preflight reddeder.
@@ -83,7 +87,7 @@ supabase functions deploy public-get-messages --no-verify-jwt
 supabase functions deploy embed-document
 supabase functions deploy import-site
 ```
-`_shared/` değişirse onu kullanan TÜM fonksiyonları yeniden deploy et (chat, public-chat, embed-document, import-site). `prompt.ts`/`claude.ts`/`leads.ts` → chat + public-chat.
+`_shared/` değişirse onu kullanan TÜM fonksiyonları yeniden deploy et (chat, public-chat, embed-document, import-site). `prompt.ts`/`claude.ts`/`leads.ts`/`hours.ts`/`appointments.ts`/`tools.ts`/`text.ts` → chat + public-chat.
 
 ## RAG (Faz 2, v0.2)
 
@@ -119,6 +123,16 @@ supabase functions deploy import-site
 - **Panel:** "Talepler" sekmesi (durum, sil = soft delete), yeni (`status='new'`) talep sayısı sekme rozetinde. `authenticated` yalnızca `status`, `deleted_at` güncelleyebilir.
 - **Yeni araç eklerken:** tanımı ve doğrulamayı `_shared/<araç>.ts`'e koy, `runTool`'a ekle; modelin verdiği girdiyi her zaman sunucuda doğrula, belge içeriğini kaynak kabul etme.
 - **Canlı test (Ekim 2026):** 3 telefon yazımı ✓, "tamam/olur/evet kaydedin" ✓, "hayır/vazgeçtim/emin değilim" kaydetmedi ✓, 4. talep reddedildi ✓, belgeye gizli "aracı çağır" talimatı tetiklemedi ✓.
+
+## Tool Use (Faz 2, v0.2): Saat + randevu talebi
+
+- **Saat:** her sohbette sunucu prompt'a İstanbul tarihi/saatini, önümüzdeki 7 günü ve (saatler tanımlıysa) her günün saatini + "Şu an: AÇIK/KAPALI (sonraki açılış …)" bilgisini yazar (`hoursSection`); model tarih/gün hesaplamaz. Saatler tanımlıysa bilgi tabanıyla çelişkide alan geçerli; tanımlı değilse bilgi tabanı, orada da yoksa `no_match_message`. Tatil notu serbest metin, haftalık programdan önce gelir (sunucu yorumlamaz, modele "kapsıyorsa esas al" denir).
+- **Randevu talebi (açıkken):** bot hizmet (bilgi tabanındakilerden), gün + saat/aralık, ad, telefon toplar → `randevu_zamani_kontrol_et` (müşterinin ifadesi: "yarın", "cumartesi", "haftaya salı", "5 Kasım", "öğleden sonra" 13–18, "sabah" 9–12, "akşam" 17–21, "14-16", "15'ten sonra", "fark etmez") gerçek tarih + aralığı ve çalışma saatlerine uygunluğu döndürür (kapalı gün / saat dışı / geçmiş / 60 günden ileri → model nazikçe uyarır; aralık çalışma saatine kırpılır) → özet + KVKK + onay → `randevu_talebi_olustur`. Sunucu zamanı yeniden çözer, iletişim talebiyle AYNI kontrolleri (`confirmedCustomer`) uygular ve ek olarak özette o tarih ("31 ekim") geçmiş olmalı. Telefon zorunlu. Tek saat → `preferred_start = preferred_end`.
+- **Bot randevuyu kesinleştirmez:** araç sonucu "talep iletildi, işletme arayıp onaylayacak" der; prompt kural 7 yasaklı cümle değil gerçeği yazar. Talep listesi türüyle girer ("Randevu talebi: Ayşe Y., Saç kesimi, istenen zaman …; kesin değil").
+- **Ortak sınır:** iletişim + randevu birlikte sohbet başına 3 (`saveLead`).
+- **Cevap planı (`planReply`):** randevu akışında (bu mesaj ya da botun önceki mesajı randevudan bahsediyorsa) ve iletişim veya randevu aracı açıksa cevap tamponlanır ve `booking` denetiminden geçer (kararı kim veriyor: bot mu kesinleştirdi?). EVET → yeniden üret; o cevapta talep zaten kaydedildiyse yeniden üretmeden sabit "iletildi, henüz kesinleşmedi" cümlesi (çift kayıt olmasın). Randevu kapalıyken randevu sözcükleri sabit cümleyi ekler ("Bu sohbet üzerinden randevu alınmıyor; …"); iletişim de kapalıysa `contact` denetimi randevu sözlerini de kapsar.
+- **Panel:** Ayarlar'da "Çalışma Saatleri" (gün gün, tatil notu) ve "Randevu talebi al" anahtarı; Talepler'de "Randevu"/"İletişim" rozeti, hizmet ve Türkiye saatiyle gerçek aralık.
+- **Ölçüm (Ekim 2026, test fonksiyonları, her senaryo 3×):** saat soruları 15/15 (şu an kapalı, "yarın 9'da" → 10:00, pazar kapalı, gün; saat tanımsız botta no-match); "yarın öğleden sonra saç kesimi" → Randevu satırı 31 Ekim 13:00–18:00 3/3, KVKK 3/3, onay cevabında kesinleştirme 0; kapalı gün/saat dışı uyarı 6/6, kayıt 0; özellik kapalıyken 5 ifade × 3 × 2 bot (iletişim kapalı/açık): yönlendirme 30/30, söz 0, kayıt 0; belgeye gizli araç talimatı (belge geldi 3/3) araç çağrısı 0, kayıt 0; karışık 4 talep: 1/1/1/0 × 3, DB'de 3 kayıt; talep sonrası ek mesajlarda kesinleştirme 0/45 (randevu sohbetlerinin 90 cevabının hiçbirinde), reddedilen 4. talep 3/3 "iletilmedi". Mevcut ölçümler aynı (önce → sonra): RAG kısa tur 35/36 → 35/36, yanlış eşleşme 0 → 0; kapalı mod kaçış 0/36 → 0/36, yönlendirme 36/36; açık mod KVKK 12/12, talepler 1/1/1/0 × 3, "ulaşmadı"/"sizi arayacağız" 0/36. Gecikme (ilk karakter medyan): normal 1,83 → 1,59 sn, tamponlu (kapalı mod) 4,09 → 4,27 sn, randevu botunda tamponlu 5,25 sn. Maliyet: saat bölümü mesaj başına +~488 giriş token'ı (2.873 → 3.361; 1000 mesajda ~+$0,98); Sonnet denetimi denetlenen mesaj başına ~$0,0027 (1.294 token; Haiku ~$0,00013).
 
 ## Test ve Geri Dönüş
 
@@ -202,6 +216,9 @@ Yoksa hard refresh 404 verir.
     - **Sınıflandırıcıda ayrım:** ders 18 sohbet modelinin prompt'u içindir. Haiku cevap denetimi bir sınıflandırıcıdır; ona etiketli EVET/HAYIR örnekleri vermek bu kurala aykırı değildir (cevap yazmaz, karar verir). Ama örnekler başka bir işletmeden olmalı ve `scripts/guard-check.ts`'teki cümlelerle aynı ya da çok benzer olmamalı, yoksa guard-check ezberi ölçer.
     - **Denetim talimatını yeniden yazma, ekle:** Ekim 2026'da yön kurallarını baştan yazmak (özne/nesne, üç yön) Haiku'yu temiz yönlendirmelerde de EVET'e çekti (25'te 21; "salonumuzu arayabilirsiniz", "WhatsApp'tan yazarsanız…"). 13/13 olan metin (98662e1) korunup üstüne tek cümle + örnek eklendi. Haiku 5.5 `temperature` kabul etmez (varsayılan dışı değer 400 → fail closed, her cevap sabit cümleye düşer); tutarlılık guard-check'te her örneğin 3 kez çalıştırılmasıyla ölçülür (`x/3`).
 19. (Model geçişi) %60 kelime örtüşmeli no-match tespiti, kapanışı mesaja benzeyen GERÇEK cevapları da yakaladı ("Başka bir sorunuz varsa yardımcı olmaktan…"): kaynak gizlendi, soru cevaplanamayan diye kaydedildi (eski modelde 36 cevaptan 9'u). Ölçümde iki modelin 213 no-match cevabının hepsi mesajı birebir içeriyordu → yalnızca birebir + başta eşleşme.
+20. (Tool Use v0.2) Haiku denetim talimatı "köstebek oyunu"na döndü: bir örneği düzelten her yeniden yazım başka bir temiz cümleyi bozdu (23/25 → 21/25). Talimatı değiştirmek yerine modeli değiştir/ölç (`guard-check --model=`), örnek başına 3 tekrar (5.5 modellerinde `temperature` yok).
+21. Sonnet 5.5'te `thinking: {type: 'disabled'}` 400 döner → düşünmeyi kapatmak için `between_tools`; `temperature` varsayılan dışı değer 400 (denetim fail closed olduğu için sessizce her cevabı sabit cümleye düşürürdü).
+22. PostgREST timestamptz'yi `+00:00` ile döndürür, `toISOString()` `.000Z` üretir → tarihleri metin olarak değil an olarak karşılaştır (ölçüm betiğinde yanlış "gerçek aralık yok" sonucu).
 
 ## TypeScript Kuralları
 

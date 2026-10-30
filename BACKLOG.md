@@ -56,8 +56,16 @@ Faz 1 çalışıyor; Faz 2 üstüne kalite katar. Sırası kullanıcı geri bild
 ### Tool Use
 - [x] İletişim talebi (lead capture) — özet + KVKK + açık onay, sunucu doğrulaması, Talepler sekmesi, rozet, aç/kapa, 180 gün (v0.1)
 - [ ] E-posta bildirimi (yeni talep): alan adı alınınca Resend (ücretsiz: ayda 3.000 / günde 100 e-posta, 1 alan adı; DNS doğrulaması gerekir). Şimdilik yalnızca panel rozeti
-- [ ] Randevu / rezervasyon talebi aracı (tarih-saat + hizmet; çalışma saatleriyle çakışma kontrolü)
-- [ ] "Şu an açık mısınız?" aracı: gerçek saat (Europe/Istanbul) + işletmenin yapılandırılmış çalışma saatleri (yeni alan) — model saati bilmiyor
+- [x] Saat bilgisi + çalışma saatleri — sunucudan İstanbul saati ve 7 gün, gün gün saat + tatil notu, "şu an açık/kapalı" sunucuda (v0.2)
+- [x] Randevu talebi aracı — hizmet + gün/saat ("yarın öğleden sonra" → gerçek aralık, sunucuda), çalışma saati kontrolü, aynı onay/KVKK/sınır, Talepler'de "Randevu", varsayılan kapalı (v0.2)
+- [x] KVKK: işletmenin sildiği talepler ve cevaplanamayan sorular aynı gece fiziksel silinir (024)
+- [ ] Google Takvim entegrasyonu: randevu talebini işletmenin takvimine "onay bekliyor" etkinliği olarak ekle, dolu saatleri müsaitlik kontrolüne kat (OAuth, işletme başına takvim; bot yine kesinleştirmez)
+- [ ] Randevu: hizmet süresi + aynı saate çakışan talepleri işaretleme (şimdilik yalnızca çalışma saati kontrolü)
+- [ ] Randevu: hizmetin bilgi tabanında olup olmadığını sunucuda doğrula (şimdilik prompt kuralı)
+- [ ] Tatil notunu yapılandırılmış alan yap (tarih aralığı + kapalı/özel saat) → "şu an açık" ve randevu kontrolü sunucuda notu da dikkate alsın
+- [ ] Saat bölümü mesaj başına ~488 giriş token'ı ekliyor (1000 mesajda ~+$0,98): 7 günlük listeyi kısaltmak veya prompt caching ile ölç
+- [ ] Cevap denetimi Sonnet 5.5 (Haiku'nun ~20 katı maliyet): daha ucuz bir model iki zıt örneği ayırabildiğinde guard-check ile tekrar ölç
+- [ ] Panel "Prompt" önizlemesi (`src/lib/promptBuilder.ts`) sunucudaki prompt'un eski hâli: saat, talep kuralları yok; sunucudan üretilmiş prompt'u göster
 - [ ] Sipariş durumu sorgulama (e-ticaret; sipariş no + doğrulama, harici API/entegrasyon gerekir)
 - [ ] Talepler: Test Sohbeti'nden gelenleri ayır (kaynak alanı) ve dışa aktar (CSV)
 - [ ] Cevaplanamayan sorular için no-match'i metin yerine araçla işaretleme (yapılandırılmış sinyal)

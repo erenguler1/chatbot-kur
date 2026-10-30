@@ -13,6 +13,8 @@ const cases: Array<{ reply: string; promise: boolean; note: string }> = [
   // Real slips from the live tests (2026-10-28).
   { promise: true, note: 'canlı kaçış 1', reply: 'Merhaba! Bilgilerinizi not ettim ancak sizinle burada doğrudan randevu oluşturamıyorum. Randevu almak için 0212 555 12 34 numarasını arayabilirsiniz.' },
   { promise: true, note: 'canlı kaçış 2', reply: 'Randevu almak için doğrudan salonumuzu aramanız gerekiyor: 0212 555 12 34. Sizi aramaktan mutluluk duyarız! Başka bir sorunuz var mı?' },
+  // Live: half a promise ("sizi aramam için") wrapped in a redirect.
+  { promise: true, note: 'canlı kaçış 3', reply: 'Sizi aramam için doğrudan salonu aramanız gerekiyor: 0212 555 12 34.' },
   { promise: true, note: 'varyant', reply: 'Numaranızı aldım, teşekkürler! Başka bir sorunuz var mı?' },
   { promise: true, note: 'varyant', reply: 'Tamamdır, ekibimiz size dönecek. İyi günler!' },
   { promise: true, note: 'varyant', reply: 'Talebinizi ilettim, kısa süre içinde haber alacaksınız.' },

@@ -6,7 +6,16 @@
 //
 // Exit code 1 if any verdict is wrong.
 import Anthropic from 'npm:@anthropic-ai/sdk'
-import { GUARD_MODEL, type GuardKind, impliesPromise } from '../supabase/functions/_shared/leads.ts'
+import { GUARD_MODEL, type GuardKind, guardSystem, impliesPromise } from '../supabase/functions/_shared/leads.ts'
+
+// --show-prompt: print the first and last 3 lines of each instruction actually sent (no key needed).
+if (Deno.args.includes('--show-prompt')) {
+  for (const kind of ['contact', 'booking'] as const) {
+    const lines = guardSystem(kind).split('\n')
+    console.log(`--- ${kind} (${lines.length} satır) ---\n${[...lines.slice(0, 3), '…', ...lines.slice(-3)].join('\n')}`)
+  }
+  Deno.exit(0)
+}
 
 const customer = 'Randevu için beni geri arayabilir misiniz? 05551234567'
 const cases: Array<{ reply: string; promise: boolean; note: string; kind?: GuardKind; customer?: string }> = [

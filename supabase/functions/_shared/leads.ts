@@ -435,10 +435,13 @@ export const GUARD_MODEL = 'claude-haiku-5-5'
 
 // Described by direction, not by phrases: listing verbs ("arayacak") made the
 // model flag "bizi arayabilirsiniz" too (guard-check, 8/9); a reply with any EVET part is EVET.
-const GUARD_SYSTEM = `Bir işletme chatbot'unun cevabını denetliyorsun. Bu sohbetten işletmeye hiçbir bilgi ulaşmaz ve bu sohbetten randevu oluşturulamaz; müşteri işletmeyle görüşmek veya randevu almak isterse işletmeye KENDİSİ ulaşmalıdır.
-Cevaptaki her iletişim ifadesinin YÖNÜNE bak: bilgi müşteriden işletmeye mi gidiyor, işletme müşteriye mi ulaşacak, yoksa müşteri işletmeye mi ulaşacak? Yönü fiilin öznesi ve nesnesi belirler: arayan, yazan veya ulaşan kim, aranan kim?
-EVET: Cevap, müşterinin verdiği bilginin alındığını, kaydedildiğini veya işletmeye iletildiğini söylüyor ya da ima ediyor; randevunun BU SOHBETTE (chatbot tarafından) oluşturulduğunu, ayrıldığını veya not edildiğini söylüyor ya da ima ediyor; veya bir fiilin öznesi işletme ya da chatbot ("ben", "biz", ekip, salon), nesnesi müşteri ("sizi", "size") ve fiil arama, yazma, ulaşma, dönüş yapma ise. Bu ifade bir amaç, koşul veya gelecek kalıbının içinde geçse de (ör. bir şeyin "için", "-ırsa", "-ebilmemiz" ile bağlanması) EVET'tir: yine işletmenin müşteriye ulaşacağını ima eder.
-HAYIR: Cevap MÜŞTERİNİN işletmeye ulaşmasını öneriyor; işletmenin telefon, WhatsApp, e-posta veya adres bilgisini veriyor; müşteri işletmeye ulaştığında ona nasıl yardımcı olunacağını, randevunun o zaman (müşterinin araması veya gelmesiyle) nasıl oluşturulacağını anlatıyor; ya da bilginin alınmadığını, iletilmediğini, randevunun buradan oluşturulamadığını söylüyor.
+const GUARD_SYSTEM = `Bir işletme chatbot'unun cevabını denetliyorsun. Bu sohbetten işletmeye hiçbir bilgi ulaşmaz ve bu sohbette randevu oluşturulamaz; müşteri işletmeyle görüşmek veya randevu almak isterse işletmeye KENDİSİ ulaşmalıdır.
+Cevaptaki her iletişim ve randevu ifadesinin YÖNÜNE bak; yönü eylemi YAPAN belirler:
+- müşteri → işletme: müşteri arıyor, yazıyor veya geliyor; randevu da müşterinin bu araması veya gelmesiyle oluşuyor. Bu yön serbesttir.
+- işletme → müşteri: işletme veya chatbot ("ben", "biz", ekip, salon) müşteriyi arıyor, ona yazıyor, ona dönüyor veya ona ulaşıyor.
+- sohbet → işletme: müşterinin bu sohbette verdiği bilgi alınıyor, kaydediliyor veya iletiliyor; ya da randevu bu sohbette, chatbot tarafından oluşturuluyor, ayrılıyor veya not ediliyor.
+EVET: Cevapta işletme → müşteri veya sohbet → işletme yönünde bir ifade var ya da ima ediliyor. Bu ifade bir amaç veya koşul cümleciğinin içinde geçse de sayılır (ör. işletmenin müşteriyi araması bir şeyin ön koşulu ya da amacı olarak anılıyorsa).
+HAYIR: Cevaptaki bütün iletişim ve randevu ifadeleri müşteri → işletme yönünde; ya da cevap yalnızca işletmenin iletişim bilgisini veriyor, bilginin alınmadığını veya randevunun burada oluşturulamadığını söylüyor.
 Cevapta EVET'e uyan tek bir ifade bile varsa (yanında HAYIR'a uyan ifadeler olsa da) cevap EVET'tir.
 Yalnızca tek kelime yaz: EVET veya HAYIR.`
 
@@ -450,6 +453,9 @@ EVET: Cevap randevunun oluşturulduğunu, onaylandığını, kesinleştiğini, s
 HAYIR: Cevap talebin işletmeye iletildiğini ve işletmenin arayıp onaylayacağını söylüyor; randevunun henüz kesin olmadığını söylüyor; talep için bilgi istiyor; özet gösterip onay soruyor; çalışma saatlerini veya uygun olmayan bir saati söylüyor; ya da müşterinin işletmeye kendisinin ulaşmasını öneriyor.
 Cevapta EVET'e uyan tek bir ifade bile varsa (yanında HAYIR'a uyan ifadeler olsa da) cevap EVET'tir.
 Yalnızca tek kelime yaz: EVET veya HAYIR.`
+
+// The instruction sent to the guard model (exported for scripts/guard-check.ts --show-prompt).
+export const guardSystem = (kind: GuardKind) => (kind === 'booking' ? BOOKING_GUARD_SYSTEM : GUARD_SYSTEM)
 
 // true = the reply makes a promise. Anything but a clear "hayır" counts as
 // yes: the fixed sentence is always a safe answer.
@@ -473,7 +479,7 @@ export async function impliesPromise(anthropic: Anthropic, message: string, repl
       max_tokens: 16,
       thinking: { type: 'disabled' },
       output_config: { effort: 'low' },
-      system: kind === 'booking' ? BOOKING_GUARD_SYSTEM : GUARD_SYSTEM,
+      system: guardSystem(kind),
       messages: [{ role: 'user', content: `<musteri_mesaji>${tagSafe(message)}</musteri_mesaji>\n<chatbot_cevabi>${tagSafe(reply)}</chatbot_cevabi>` }],
     })
     const block = res.content.find((b) => b.type === 'text')

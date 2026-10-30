@@ -16,6 +16,18 @@ export type BotBusinessType =
   | 'ecommerce'
   | 'other'
 
+// Weekly opening hours (migration 025): days[0] = Pazartesi … days[6] = Pazar,
+// null = closed; close <= open means it closes after midnight.
+export interface DayHours {
+  open: string // "HH:MM"
+  close: string
+}
+
+export interface BusinessHours {
+  days: Array<DayHours | null>
+  note: string | null
+}
+
 export interface Bot {
   id: string
   user_id: string
@@ -29,6 +41,8 @@ export interface Bot {
   widget_position: BotWidgetPosition
   status: BotStatus
   lead_capture_enabled: boolean
+  appointment_capture_enabled: boolean
+  business_hours: BusinessHours | null
   contact_phone: string | null
   contact_email: string | null
   contact_address: string | null

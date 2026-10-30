@@ -14,7 +14,7 @@ const RETENTION_DAYS = 180 // pg_cron purges older rows nightly (migration 022)
 
 const since = () => new Date(Date.now() - RETENTION_DAYS * 24 * 3600 * 1000).toISOString()
 
-// Contact requests the bot collected (Tool Use v0.1). `onChange` lets the
+// Contact and appointment requests the bot collected (Tool Use v0.1 / v0.2). `onChange` lets the
 // tab badge recount after a status change or delete.
 export function useLeads(botId: string, onChange: () => void): UseLeadsResult {
   const [leads, setLeads] = useState<Lead[]>([])
@@ -25,7 +25,7 @@ export function useLeads(botId: string, onChange: () => void): UseLeadsResult {
     let cancelled = false
     void supabase
       .from('leads')
-      .select('id, bot_id, conversation_id, name, phone, email, note, status, created_at')
+      .select('id, bot_id, conversation_id, name, phone, email, note, kind, service, preferred_start, preferred_end, status, created_at')
       .eq('bot_id', botId)
       .is('deleted_at', null)
       .gte('created_at', since())

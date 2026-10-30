@@ -1,5 +1,7 @@
 export type LeadStatus = 'new' | 'contacted' | 'closed'
 
+export type LeadKind = 'contact' | 'appointment'
+
 export interface Lead {
   id: string
   bot_id: string
@@ -8,6 +10,11 @@ export interface Lead {
   phone: string | null
   email: string | null
   note: string | null
+  kind: LeadKind
+  // Appointment requests: the service and the real requested range (server-resolved).
+  service: string | null
+  preferred_start: string | null
+  preferred_end: string | null
   status: LeadStatus
   created_at: string
 }

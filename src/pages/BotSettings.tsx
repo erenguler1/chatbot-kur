@@ -2,6 +2,8 @@ import { useEffect, useState, type SubmitEvent } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { ChevronDown } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { BusinessHoursField } from '../components/BusinessHoursField'
+import { draftFromHours, hoursError, hoursFromDraft, type HoursDraft } from '../lib/businessHours'
 import type {
   Bot,
   BotBusinessType,
@@ -91,6 +93,9 @@ export function BotSettings() {
   const [widgetPosition, setWidgetPosition] = useState<BotWidgetPosition>(bot.widget_position)
   const [status, setStatus] = useState<BotStatus>(bot.status)
   const [leadCapture, setLeadCapture] = useState(bot.lead_capture_enabled)
+  const [appointmentCapture, setAppointmentCapture] = useState(bot.appointment_capture_enabled)
+  const [hours, setHours] = useState<HoursDraft>(() => draftFromHours(bot.business_hours))
+  const [hoursErrorText, setHoursErrorText] = useState('')
   const [contact, setContact] = useState<Contact>(() => contactOf(bot))
   const [contactError, setContactError] = useState('')
 
@@ -113,6 +118,8 @@ export function BotSettings() {
     setWidgetPosition(bot.widget_position)
     setStatus(bot.status)
     setLeadCapture(bot.lead_capture_enabled)
+    setAppointmentCapture(bot.appointment_capture_enabled)
+    setHours(draftFromHours(bot.business_hours))
     setContact(contactOf(bot))
   }, [bot.id])
 
@@ -165,6 +172,10 @@ export function BotSettings() {
       setContactError('')
     }
 
+    const hoursProblem = hoursError(hours)
+    setHoursErrorText(hoursProblem)
+    if (hoursProblem) valid = false
+
     if (!valid) return
 
     setSubmitting(true)
@@ -182,6 +193,8 @@ export function BotSettings() {
           widget_position: widgetPosition,
           status,
           lead_capture_enabled: leadCapture,
+          appointment_capture_enabled: appointmentCapture,
+          business_hours: hoursFromDraft(hours),
           ...(Object.fromEntries(
             CONTACT_FIELDS.map(({ key }) => [key, contact[key].trim() || null]),
           ) as Record<ContactKey, string | null>),
@@ -285,7 +298,7 @@ export function BotSettings() {
           {noMatchError && (
             <div className="text-xs text-[var(--danger)] mt-1">{noMatchError}</div>
           )}
-          {!leadCapture && PROMISE_REGEX.test(noMatchMessage) && (
+          {!leadCapture && !appointmentCapture && PROMISE_REGEX.test(noMatchMessage) && (
             <div className="text-xs text-[var(--warning)] mt-1">
               İletişim talebi alma kapalıyken bot kimseye bir şey iletemez. Bu mesaj müşteriye söz
               veriyor gibi görünüyor; "iletiyorum", "size döneceğiz" gibi ifadeleri çıkarmanı öneririz.
@@ -419,6 +432,8 @@ export function BotSettings() {
           )}
         </fieldset>
 
+        <BusinessHoursField value={hours} onChange={setHours} error={hoursErrorText} />
+
         <label htmlFor="botLeadCapture" className="flex items-start gap-3 cursor-pointer">
           <input
             id="botLeadCapture"
@@ -433,6 +448,29 @@ export function BotSettings() {
               Müşteri geri aranmak veya teklif almak isterse bot adını ve telefonunu ya da e-postasını
               alır, onayını sorup Talepler sekmesine kaydeder.
             </span>
+          </span>
+        </label>
+
+        <label htmlFor="botAppointmentCapture" className="flex items-start gap-3 cursor-pointer">
+          <input
+            id="botAppointmentCapture"
+            type="checkbox"
+            checked={appointmentCapture}
+            onChange={(e) => setAppointmentCapture(e.target.checked)}
+            className="mt-0.5 w-4 h-4 accent-[var(--accent)] cursor-pointer"
+          />
+          <span>
+            <span className="block text-sm font-medium text-[var(--text)]">Randevu talebi al</span>
+            <span className="block text-xs text-[var(--text-muted)] mt-0.5">
+              Bot hizmeti, tercih edilen gün ve saati, adı ve telefonu alır; çalışma saatlerine uymayan seçimde
+              uyarır. Randevuyu kesinleştirmez: talep Talepler sekmesine "Randevu" olarak düşer, müşteriyi
+              arayıp onaylamak size kalır. Kapalıyken bot randevu için işletmeyle doğrudan iletişime geçilmesini söyler.
+            </span>
+            {appointmentCapture && hoursFromDraft(hours) === null && (
+              <span className="block text-xs text-[var(--warning)] mt-1">
+                Çalışma saatleri girilmedi: bot seçilen saatin uygun olup olmadığını kontrol edemez.
+              </span>
+            )}
           </span>
         </label>
 

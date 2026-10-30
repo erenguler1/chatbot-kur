@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
-import { AlertCircle, Inbox, Mail, Phone, Trash2 } from 'lucide-react'
+import { AlertCircle, CalendarClock, Inbox, Mail, Phone, Trash2 } from 'lucide-react'
 import * as AlertDialog from '@radix-ui/react-alert-dialog'
 import { EmptyState } from '../components/EmptyState'
 import { Skeleton } from '../components/Skeleton'
@@ -29,6 +29,21 @@ const ICON_BTN_DANGER_CLASS =
 function formatTime(iso: string): string {
   const d = new Date(iso)
   return `${formatDate(iso)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+// The requested range in Turkish time, whatever the viewer's time zone:
+// "31 Ekim 2026 Cumartesi, 13:00–18:00" (one time if start = end).
+const SLOT_DATE = new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', day: 'numeric', month: 'long', year: 'numeric', weekday: 'long' })
+const SLOT_TIME = new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit' })
+
+function formatSlot(startIso: string, endIso: string): string {
+  const start = new Date(startIso)
+  const end = new Date(endIso)
+  const sameDay = SLOT_DATE.format(start) === SLOT_DATE.format(end)
+  const range = start.getTime() === end.getTime()
+    ? SLOT_TIME.format(start)
+    : `${SLOT_TIME.format(start)}–${SLOT_TIME.format(end)}${sameDay ? '' : ` (${SLOT_DATE.format(end)})`}`
+  return `${SLOT_DATE.format(start)}, ${range}`
 }
 
 export function BotLeads() {
@@ -73,20 +88,20 @@ export function BotLeads() {
 
   return (
     <div className="py-6">
-      {!bot.lead_capture_enabled && (
+      {!bot.lead_capture_enabled && !bot.appointment_capture_enabled && (
         <p className="text-xs text-[var(--warning)] border border-[rgba(245,158,11,0.3)] rounded-[var(--radius-card)] px-3 py-2 mb-4">
-          İletişim talebi alma bu bot için kapalı. Ayarlar sekmesinden açabilirsiniz.
+          İletişim ve randevu talebi alma bu bot için kapalı. Ayarlar sekmesinden açabilirsiniz.
         </p>
       )}
       <p className="text-xs text-[var(--text-dim)] mb-4">
-        Müşterilerin bot üzerinden onay vererek bıraktığı iletişim talepleri (son 180 gün; daha eskiler otomatik silinir). Sildiğiniz talepler o gece kalıcı olarak silinir.
+        Müşterilerin bot üzerinden onay vererek bıraktığı iletişim ve randevu talepleri (son 180 gün; daha eskiler otomatik silinir). Sildiğiniz talepler o gece kalıcı olarak silinir. Randevular kesin değildir: müşteriyi arayıp onaylamanız gerekir.
       </p>
 
       {leads.length === 0 ? (
         <EmptyState
           icon={<Inbox size={20} />}
           title="Henüz talep yok"
-          description="Müşteri geri aranmak veya teklif almak isteyip onay verdiğinde burada görünür."
+          description="Müşteri geri aranmak, teklif almak veya randevu istemek için onay verdiğinde burada görünür."
         />
       ) : (
         <ul className="flex flex-col gap-3">
@@ -97,7 +112,18 @@ export function BotLeads() {
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-[15px] font-medium text-[var(--text)] break-words">{lead.name}</p>
+                  <p className="text-[15px] font-medium text-[var(--text)] break-words">
+                    {lead.name}
+                    <span
+                      className={`ml-2 align-middle text-[11px] font-normal rounded-full border px-2 py-0.5 ${
+                        lead.kind === 'appointment'
+                          ? 'border-[var(--accent)] text-[var(--accent)]'
+                          : 'border-[var(--border)] text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {lead.kind === 'appointment' ? 'Randevu' : 'İletişim'}
+                    </span>
+                  </p>
                   <p className="text-xs text-[var(--text-dim)] mt-0.5">{formatTime(lead.created_at)}</p>
                 </div>
                 <button
@@ -123,6 +149,15 @@ export function BotLeads() {
                   </a>
                 )}
               </div>
+              {lead.kind === 'appointment' && lead.preferred_start && lead.preferred_end && (
+                <p className="inline-flex items-start gap-1.5 text-sm text-[var(--text)] mt-2">
+                  <CalendarClock size={14} className="mt-0.5 shrink-0 text-[var(--text-muted)]" />
+                  <span>
+                    {lead.service && <span className="font-medium">{lead.service} · </span>}
+                    {formatSlot(lead.preferred_start, lead.preferred_end)}
+                  </span>
+                </p>
+              )}
               {lead.note && <p className="text-sm text-[var(--text-muted)] mt-2 break-words">{lead.note}</p>}
               <div className="flex gap-1.5 mt-3" role="group" aria-label="Durum">
                 {STATUSES.map((s) => (

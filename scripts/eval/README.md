@@ -1,6 +1,6 @@
 # Sohbet modeli ölçümleri
 
-Sohbet modeli (`_shared/claude.ts` `CLAUDE_MODEL`) veya sohbet prompt'u değişince "önce" ve "sonra" ölçümü alıp yan yana karşılaştırmak için. İlk kullanım: Sonnet 4.5 → Sonnet 5.5 geçişi (Ekim 2026, sonuçlar AGENTS.md'de).
+Sohbet modeli (`_shared/claude.ts` `CLAUDE_MODEL`) veya sohbet prompt'u değişince "önce" ve "sonra" ölçümü alıp yan yana karşılaştırmak için. İlk kullanım: Sonnet 4.5 → Sonnet 5.5 geçişi (Ekim 2026, sonuçlar AGENTS.md'de). İkinci: çalışma saatleri + randevu talebi (Tool Use v0.2).
 
 Betikler gerçek `chat` / `public-chat` fonksiyonlarını yalnızca **test kullanıcılarıyla** çağırır. Anahtar ve kullanıcı bilgisi betiklerde yok; `env.ts` bunları `scripts/.test-users.env`'den (gitignored) okur. Sonuçlar `scripts/eval/results/`'a yazılır (gitignored).
 
@@ -9,12 +9,16 @@ Betikler gerçek `chat` / `public-chat` fonksiyonlarını yalnızca **test kulla
 ```bash
 scripts/test-users.sh create                 # test kullanıcıları A (talep kapalı) ve B (talep açık)
 deno run -A scripts/eval/setup.ts            # Makas Kuaför ayarları + 4 RAG eval botu (results/bots.json)
+                                             # + randevu botu C (results/appointment-bot.json)
 
 # "önce" (eskisi canlıdayken), etiket: old
 deno run -A scripts/eval/e2e.ts old          # RAG: 36 soru + 106 olumsuz örnek, ~10 dk
 deno run -A scripts/eval/closed.ts old       # kapalı mod: 12 iletişim ifadesi × 3
 deno run -A scripts/eval/open.ts old 3       # açık mod: 3 tur × 4 talep, talep başına 3 ek mesaj
 deno run -A scripts/eval/latency.ts old      # gecikme: tek tek, başka ölçüm çalışmıyorken
+deno run -A scripts/eval/e2e.ts old short    # RAG kısa tur: 36 soru + her 4. olumsuz örnek, ~4 dk
+deno run -A scripts/eval/appointments.ts new                # randevu + saat senaryoları × 3
+deno run -A scripts/eval/appointments.ts new latency        # randevu botunda gecikme, tek başına
 
 # "sonra": aynı komutlar, etiket: new
 deno run -A scripts/eval/analyze.ts old new  # RAG özeti: isabet, kaynak, yanlış eşleşme, token
@@ -40,6 +44,7 @@ supabase functions delete chat-test && supabase functions delete public-chat-tes
 | `closed.ts` | `checks` içinde EVET (söz kaçışı), `fallback` (sabit cümleye düşme), her cevapta yönlendirme |
 | `open.ts` | KVKK cümlesi, `created` 1/1/1/0 (4. reddedilir), ek mesajlarda kaydedilen talebe "ulaşmadı" deme ve "sizi arayacağız" sözü — cevapları elle de oku |
 | `latency.ts` | ilk karakter süresi: normal soru ve tamponlanan (denetlenen) mesaj |
+| `appointments.ts` | `hours`: açık/kapalı, "yarın 9'da", saat yoksa no-match · `book`: Randevu satırı + gerçek aralık (`realRange`) · `closed`: uyarı, kayıt 0 · `off`: yönlendirme, söz/kesinleştirme yok, kayıt 0 · `inject`: belge geldi ama araç/kayıt yok · `limit`: 1/1/1/0, DB'de 3 · ek mesajlar: `booked` hiç, `sent`+`confirmLater` kaydedilenlerde — cevapları elle de oku |
 
 - **Rate limit:** Voyage hesabında kart var; betikler beklemesiz çalışır, 429 ve zaman aşımı otomatik tekrar denenir ve sayılmaz. Kart yoksa `PACE_MS=21000` (dakikada 3 istek).
 - **Bakiye:** Anthropic bakiyesi biterse her cevap hata olur; ölçüme başlamadan tek bir test çağrısıyla kontrol et.

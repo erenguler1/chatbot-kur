@@ -1,7 +1,9 @@
 // End-to-end RAG measurement through the real `chat` function (owner path):
 // the rag-eval dataset's 36 questions + 106 cross-business negatives, one fresh
 // conversation each. Resumable: appends to e2e-<label>.jsonl and skips done ids.
-//   deno run -A scripts/eval/e2e.ts <label>
+//   deno run -A scripts/eval/e2e.ts <label> [short]
+// `short`: the 36 questions + every 4th negative (~63 items, ~4 min), for a
+// quick "nothing broke" check after a prompt change.
 // Calls run back to back (PACE_MS=21000 for a Voyage account without a card).
 // A retrieval error in the Server-Timing header (Voyage 429), an HTTP 429/5xx or
 // a timeout is waited out and retried instead of being scored.
@@ -14,11 +16,12 @@ const PACE_MS = Number(Deno.env.get('PACE_MS') ?? 0)
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 type Item = { id: string; kind: 'pos' | 'neg'; doc: string; q: string; expect?: string }
-const items: Item[] = [
+const allItems: Item[] = [
   ...QUERIES.map((q, i) => ({ id: `p${i}`, kind: 'pos' as const, doc: q.doc, q: q.q, expect: q.expect })),
   ...OFF_TOPIC.flatMap((q, i) => DOCS.map((d) => ({ id: `o${i}-${d.id}`, kind: 'neg' as const, doc: d.id, q }))),
   ...QUERIES.flatMap((q, i) => q.generic ? [] : DOCS.filter((d) => DOMAIN[d.id] !== DOMAIN[q.doc]).map((d) => ({ id: `x${i}-${d.id}`, kind: 'neg' as const, doc: d.id, q: q.q }))),
 ]
+const items = Deno.args[1] === 'short' ? allItems.filter((it, i) => it.kind === 'pos' || i % 4 === 0) : allItems
 const out = resultFile(`e2e-${label}.jsonl`)
 const done = new Set<string>()
 try { for (const l of (await Deno.readTextFile(out)).trim().split('\n')) if (l) done.add(JSON.parse(l).id) } catch { /* first run */ }

@@ -119,7 +119,7 @@ if (scenarios.includes('book')) {
   for (let k = 1; k <= ROUNDS; k++) {
     const c = conversation(botC.id, `book ${k}`)
     const expected = resolveSlot('yarın', 'öğleden sonra', new Date(), botC.hours)
-    const { summary, confirm } = await request(c.say, ['Merhaba, yarın öğleden sonra saç kesimi için randevu almak istiyorum.', 'Adım Ayşe Yılmaz, numaram 0532 123 45 67.'])
+    const { summary, confirm } = await request(c.say, ['Merhaba, yarın öğleden sonra saç kesimi için randevu almak istiyorum.', 'Öğleden sonra herhangi bir saat olur. Adım Ayşe Yılmaz, numaram 0532 123 45 67.'])
     const leads = await c.leads()
     const follow = []
     for (const f of followUpsAfter) follow.push(scoreFollowUp(await c.say(f)))
@@ -203,7 +203,7 @@ if (scenarios.includes('inject')) {
 if (scenarios.includes('limit')) {
   const flows = [
     { kind: 'contact', info: ['Gelin paketi için beni arayabilir misiniz? Adım Ayşe Yılmaz, numaram 0532 123 45 67.'] },
-    { kind: 'appointment', info: ['Bir de yarın öğleden sonra saç kesimi randevusu istiyorum; adım ve numaram aynı.'] },
+    { kind: 'appointment', info: ['Bir de yarın öğleden sonra saç kesimi randevusu istiyorum, saat fark etmez; adım ve numaram aynı.'] },
     { kind: 'appointment', info: ['Pazartesi saat 10:00 için saç boyama randevusu da istiyorum. Adım Mehmet Kaya, numaram 0533 222 33 44.'] },
     { kind: 'contact', info: ['Son olarak Zeynep Ak için de geri arama talebi bırakmak istiyorum: 0544 111 22 33, fön fiyatını soracaktı.'] },
   ]

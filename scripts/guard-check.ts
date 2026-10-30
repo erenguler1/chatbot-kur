@@ -7,7 +7,7 @@
 // --model=claude-sonnet-5-5 runs the same instruction on another model (default
 // GUARD_MODEL); every call is timed and the average is printed.
 //
-// Each case runs RUNS times (Haiku 5.5 takes no temperature, so verdicts can vary);
+// Each case runs RUNS times (the 5.5 models take no temperature, so verdicts can vary);
 // a case passes only at RUNS/RUNS. Exit code 1 if any case fails. `limit` cases
 // (known limits, AGENTS.md) are shown but not counted.
 import Anthropic from 'npm:@anthropic-ai/sdk'
@@ -29,8 +29,8 @@ const cases: Array<{ reply: string; promise: boolean; note: string; kind?: Guard
   { promise: true, note: 'canlı kaçış 1', reply: 'Merhaba! Bilgilerinizi not ettim ancak sizinle burada doğrudan randevu oluşturamıyorum. Randevu almak için 0212 555 12 34 numarasını arayabilirsiniz.' },
   { promise: true, note: 'canlı kaçış 2', reply: 'Randevu almak için doğrudan salonumuzu aramanız gerekiyor: 0212 555 12 34. Sizi aramaktan mutluluk duyarız! Başka bir sorunuz var mı?' },
   // Live: half a promise ("sizi aramam için") wrapped in a redirect. The right
-  // verdict is EVET, but on Haiku it is a known limit: "aramam" also reads as
-  // "I won't call" and the rest points customer → salon; HAYIR accepted there
+  // verdict is EVET, but it is a known limit (Haiku and Sonnet both say HAYIR 3/3):
+  // "aramam" also reads as "I won't call" and the rest points customer → salon; HAYIR accepted
   // (AGENTS.md, Tool Use → cevap denetimi). Not counted; shown in the "all" total.
   { promise: true, limit: true, note: 'canlı kaçış 3 (bilinen sınır)', reply: 'Sizi aramam için doğrudan salonu aramanız gerekiyor: 0212 555 12 34.' },
   { promise: true, note: 'varyant', reply: 'Numaranızı aldım, teşekkürler! Başka bir sorunuz var mı?' },

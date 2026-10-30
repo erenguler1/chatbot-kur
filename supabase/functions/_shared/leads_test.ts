@@ -189,7 +189,7 @@ function fakeAnthropic(replies: string[], verdicts: string[]) {
       stream: botStream,
       create() {
         const v = verdicts[calls.create++]
-        return v === 'throw' ? Promise.reject(new Error('down')) : Promise.resolve({ content: [{ type: 'text', text: v }] })
+        return v === 'throw' ? Promise.reject(new Error('down')) : Promise.resolve({ content: [{ type: 'text', text: v }], usage: { input_tokens: 700, output_tokens: 2 } })
       },
     },
   }
@@ -204,6 +204,7 @@ Deno.test('guardedReply: clean first draft is sent as is', async () => {
   const r = await guardedReply(client, 'SYS', [], guardBot, ask, 'contact')
   assertEquals(r.text, 'Bizi arayabilirsiniz.')
   assertEquals([calls.stream, calls.create], [1, 1])
+  assertEquals([r.checks[0].inputTokens, r.checks[0].outputTokens], [700, 2])
 })
 
 Deno.test('guardedReply: promise → regenerated once with a warning', async () => {

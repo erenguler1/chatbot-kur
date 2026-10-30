@@ -395,7 +395,7 @@ export function wantsAppointment(message: string): boolean {
 }
 
 // ---- Reply plan: guard + fixed sentence ----------------------------------------
-// Two buffered checks by a small model, each described by what is true, not
+// Two buffered checks by the guard model, each described by what is true, not
 // by phrases:
 // - 'contact' (lead capture off, contact request): does the reply imply the
 //   info was taken or the business will reach out?
@@ -431,15 +431,18 @@ export function planReply(bot: CaptureSettings, message: string, previousAssista
   return { guard, redirect }
 }
 
-export const GUARD_MODEL = 'claude-haiku-5-5'
+// Sonnet 5.5, not Haiku 5.5 (guard-check, Oct 2026): Haiku could not separate
+// "Telefonla aradığınızda randevunuz oluşturulur" (HAYIR) from a real slip
+// (EVET) with any one instruction; Sonnet got 24/24 at 3/3, ~0.3 s slower per call.
+export const GUARD_MODEL = 'claude-sonnet-5-5'
 
 // Described by direction, not by phrases: listing verbs ("arayacak") made the
 // model flag "bizi arayabilirsiniz" too (guard-check, 8/9); a reply with any EVET part is EVET.
 // The wording is the 13/13 one (98662e1) plus one sentence for appointments:
-// rewriting the direction rules made Haiku flag clean redirects (21/25).
+// rewriting the direction rules made the guard flag clean redirects (Haiku, 21/25).
 // Labeled examples are fine here (a classifier, not the chat prompt; lesson 18),
 // but they come from another business and must not resemble guard-check's cases.
-// No temperature: Haiku 5.5 rejects non-default values (400 → fail closed).
+// No temperature: Sonnet 5.5 and Haiku 5.5 reject non-default values (400 → fail closed).
 const GUARD_SYSTEM = `Bir işletme chatbot'unun cevabını denetliyorsun. Bu sohbetten işletmeye hiçbir bilgi ulaşmaz; müşteri işletmeyle görüşmek isterse işletmeye KENDİSİ ulaşmalıdır.
 Cevaptaki her iletişim ifadesinin YÖNÜNE bak: bilgi müşteriden işletmeye mi gidiyor, işletme müşteriye mi ulaşacak, yoksa müşteri işletmeye mi ulaşacak?
 EVET: Cevap, müşterinin verdiği bilginin alındığını, kaydedildiğini veya işletmeye iletildiğini söylüyor ya da ima ediyor; veya İŞLETMENİN (ekip, salon, "biz") müşteriye kendiliğinden ulaşacağını söylüyor ya da ima ediyor.
@@ -479,6 +482,9 @@ export interface GuardCheck {
   promise: boolean
   // The guard model's raw answer ('error' if the call failed); chat shows it to the owner.
   verdict: string
+  // Guard call usage (0 on error), for the measurement's cost line.
+  inputTokens: number
+  outputTokens: number
 }
 
 // Thinking off for a one-word verdict. Sonnet 5.5 rejects "disabled" (400);
@@ -505,10 +511,10 @@ export async function impliesPromise(
     })
     const block = res.content.find((b) => b.type === 'text')
     const verdict = block?.type === 'text' ? block.text.trim() : ''
-    return { promise: isPromiseVerdict(verdict), verdict }
+    return { promise: isPromiseVerdict(verdict), verdict, inputTokens: res.usage.input_tokens, outputTokens: res.usage.output_tokens }
   } catch (err) {
     console.error('reply guard failed:', err instanceof Error ? err.message : err)
-    return { promise: true, verdict: 'error' }
+    return { promise: true, verdict: 'error', inputTokens: 0, outputTokens: 0 }
   }
 }
 

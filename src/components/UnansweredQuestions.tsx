@@ -46,7 +46,7 @@ export function UnansweredQuestions({ groups, onAnswer, onIgnore }: UnansweredQu
         <span className="text-xs text-[var(--text-dim)]">{groups.length}</span>
       </div>
       <p className="text-xs text-[var(--text-dim)] mb-3">
-        Botun cevap bulamadığı sorular (son 90 gün). Telefon, e-posta gibi bilgiler gizlenir.
+        Botun cevap bulamadığı sorular (son 90 gün). Telefon, e-posta gibi bilgiler gizlenir. Yoksaydığınız veya cevapladığınız sorular o gece kalıcı olarak silinir.
       </p>
       <ul className="flex flex-col divide-y divide-[var(--border)]">
         {visible.map((g) => (

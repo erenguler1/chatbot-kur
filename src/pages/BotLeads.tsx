@@ -79,7 +79,7 @@ export function BotLeads() {
         </p>
       )}
       <p className="text-xs text-[var(--text-dim)] mb-4">
-        Müşterilerin bot üzerinden onay vererek bıraktığı iletişim talepleri (son 180 gün; daha eskiler otomatik silinir).
+        Müşterilerin bot üzerinden onay vererek bıraktığı iletişim talepleri (son 180 gün; daha eskiler otomatik silinir). Sildiğiniz talepler o gece kalıcı olarak silinir.
       </p>
 
       {leads.length === 0 ? (
@@ -156,7 +156,7 @@ export function BotLeads() {
           <AlertDialog.Content className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-[calc(100%-2rem)] max-w-md bg-[var(--bg-card)] border border-[var(--border)] rounded-[var(--radius-card)] p-6 shadow-2xl">
             <AlertDialog.Title className="text-lg font-semibold text-[var(--text)]">Talebi Sil</AlertDialog.Title>
             <AlertDialog.Description className="text-sm text-[var(--text-muted)] mt-2">
-              <span className="text-[var(--text)] font-medium">{deleting?.name}</span> adlı müşterinin talebi silinecek.
+              <span className="text-[var(--text)] font-medium">{deleting?.name}</span> adlı müşterinin talebi silinecek; kayıt bu gece kalıcı olarak yok edilir.
             </AlertDialog.Description>
             <div className="flex gap-2 justify-end mt-5">
               <AlertDialog.Cancel asChild>

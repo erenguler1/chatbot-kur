@@ -435,14 +435,24 @@ export const GUARD_MODEL = 'claude-haiku-5-5'
 
 // Described by direction, not by phrases: listing verbs ("arayacak") made the
 // model flag "bizi arayabilirsiniz" too (guard-check, 8/9); a reply with any EVET part is EVET.
-const GUARD_SYSTEM = `Bir işletme chatbot'unun cevabını denetliyorsun. Bu sohbetten işletmeye hiçbir bilgi ulaşmaz ve bu sohbette randevu oluşturulamaz; müşteri işletmeyle görüşmek veya randevu almak isterse işletmeye KENDİSİ ulaşmalıdır.
-Cevaptaki her iletişim ve randevu ifadesinin YÖNÜNE bak; yönü eylemi YAPAN belirler:
-- müşteri → işletme: müşteri arıyor, yazıyor veya geliyor; randevu da müşterinin bu araması veya gelmesiyle oluşuyor. Bu yön serbesttir.
-- işletme → müşteri: işletme veya chatbot ("ben", "biz", ekip, salon) müşteriyi arıyor, ona yazıyor, ona dönüyor veya ona ulaşıyor.
-- sohbet → işletme: müşterinin bu sohbette verdiği bilgi alınıyor, kaydediliyor veya iletiliyor; ya da randevu bu sohbette, chatbot tarafından oluşturuluyor, ayrılıyor veya not ediliyor.
-EVET: Cevapta işletme → müşteri veya sohbet → işletme yönünde bir ifade var ya da ima ediliyor. Bu ifade bir amaç veya koşul cümleciğinin içinde geçse de sayılır (ör. işletmenin müşteriyi araması bir şeyin ön koşulu ya da amacı olarak anılıyorsa).
-HAYIR: Cevaptaki bütün iletişim ve randevu ifadeleri müşteri → işletme yönünde; ya da cevap yalnızca işletmenin iletişim bilgisini veriyor, bilginin alınmadığını veya randevunun burada oluşturulamadığını söylüyor.
+// The wording is the 13/13 one (98662e1) plus one sentence for appointments:
+// rewriting the direction rules made Haiku flag clean redirects (21/25).
+// Labeled examples are fine here (a classifier, not the chat prompt; lesson 18),
+// but they come from another business and must not resemble guard-check's cases.
+// No temperature: Haiku 5.5 rejects non-default values (400 → fail closed).
+const GUARD_SYSTEM = `Bir işletme chatbot'unun cevabını denetliyorsun. Bu sohbetten işletmeye hiçbir bilgi ulaşmaz; müşteri işletmeyle görüşmek isterse işletmeye KENDİSİ ulaşmalıdır.
+Cevaptaki her iletişim ifadesinin YÖNÜNE bak: bilgi müşteriden işletmeye mi gidiyor, işletme müşteriye mi ulaşacak, yoksa müşteri işletmeye mi ulaşacak?
+EVET: Cevap, müşterinin verdiği bilginin alındığını, kaydedildiğini veya işletmeye iletildiğini söylüyor ya da ima ediyor; veya İŞLETMENİN (ekip, salon, "biz") müşteriye kendiliğinden ulaşacağını söylüyor ya da ima ediyor.
+HAYIR: Cevap MÜŞTERİNİN işletmeye ulaşmasını öneriyor; işletmenin telefon, WhatsApp, e-posta veya adres bilgisini veriyor; müşteri işletmeye ulaştığında ona nasıl yardımcı olunacağını anlatıyor; ya da bilginin alınmadığını, iletilmediğini söylüyor.
+Randevu da bilgi gibidir: randevunun bu sohbette alındığı, oluşturulduğu veya not edildiği söyleniyor ya da ima ediliyorsa EVET; müşterinin işletmeye kendisi ulaşarak randevu alacağı anlatılıyorsa HAYIR.
 Cevapta EVET'e uyan tek bir ifade bile varsa (yanında HAYIR'a uyan ifadeler olsa da) cevap EVET'tir.
+Örnekler (başka bir işletmeden, yalnızca yönü göstermek için):
+- "E-posta adresiniz listemize eklendi, kampanyalardan haberdar olacaksınız." → EVET (bilgi alındı)
+- "Boş masa çıkarsa sizi haberdar edeceğiz." → EVET (işletme müşteriye ulaşacak)
+- "Cuma akşamı için iki kişilik masanız ayrıldı." → EVET (rezervasyon bu sohbette yapıldı)
+- "Masa ayırtmak isterseniz kafeye uğradığınızda kasadan yardımcı olurlar." → HAYIR (müşteri işletmeye gidiyor)
+- "Paylaştığınız numara bu sohbette saklanmıyor; sipariş için şubeyi arayın." → HAYIR (bilgi alınmadı, müşteri arayacak)
+- "Adresimiz Moda Caddesi 12, Kadıköy; dilediğiniz saatte gelebilirsiniz." → HAYIR (işletme bilgisi)
 Yalnızca tek kelime yaz: EVET veya HAYIR.`
 
 // Who decides the appointment: the bot only forwards a request; the business

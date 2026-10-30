@@ -4,7 +4,9 @@ import { buildSystemPrompt } from '../_shared/prompt.ts'
 import { retrieveDocuments, serverTiming, sourcesForAnswer } from '../_shared/retrieval.ts'
 import { isNoMatchAnswer, recordUnanswered } from '../_shared/unanswered.ts'
 import { streamReply } from '../_shared/claude.ts'
-import { conversationLeads, createLead, finishReply, guardedReply, LEAD_TOOL, LEAD_TOOL_NAME, type LeadContext, needsReplyGuard } from '../_shared/leads.ts'
+import { conversationLeads, finishReply, guardedReply, type LeadContext, planReply } from '../_shared/leads.ts'
+import { parseBusinessHours } from '../_shared/hours.ts'
+import { botTools, toolRunner } from '../_shared/tools.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -122,8 +124,10 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: 'Sohbet bulunamadı' }, 404)
     }
 
-    // Which leads this conversation already has (prompt fact, rule 6d).
-    const leadsPromise = bot.lead_capture_enabled ? conversationLeads(supabase, conversationId) : Promise.resolve([])
+    // Which leads this conversation already has (prompt fact, rules 6d / 7f).
+    const leadsPromise = bot.lead_capture_enabled || bot.appointment_capture_enabled
+      ? conversationLeads(supabase, conversationId)
+      : Promise.resolve([])
 
     const { data: previousMessages, error: histError } = await supabase
       .from('messages')
@@ -141,7 +145,9 @@ Deno.serve(async (req: Request) => {
       .reverse()
 
     const [retrieval, leads] = await Promise.all([retrievalPromise, leadsPromise])
-    const systemPrompt = buildSystemPrompt(bot, qaPairs ?? [], retrieval, leads)
+    // One clock for the prompt and the tools (date and opening hours, _shared/hours.ts).
+    const now = new Date()
+    const systemPrompt = buildSystemPrompt(bot, qaPairs ?? [], retrieval, leads, now)
 
     const { error: userMsgError } = await supabase.from('messages').insert({
       conversation_id: conversationId,
@@ -171,8 +177,8 @@ Deno.serve(async (req: Request) => {
       { role: 'user' as const, content: trimmedMessage },
     ]
 
-    // What the lead tool may use (_shared/leads.ts): only the customer's own
-    // messages, and the bot's last message must be the confirmation summary.
+    // What the request tools may use (_shared/leads.ts): only the customer's
+    // own messages, and the bot's last message must be the confirmation summary.
     const lastMessage = history.at(-1)
     const leadContext: LeadContext = {
       userMessages: [
@@ -192,26 +198,27 @@ Deno.serve(async (req: Request) => {
         let assistantContent = ''
 
         try {
-          // Lead capture off + contact request: checked before it is sent.
-          const guarded = needsReplyGuard(bot, trimmedMessage)
-          const reply = guarded
-            ? await guardedReply(anthropic, systemPrompt, claudeMessages, bot, trimmedMessage)
+          // Contact request with lead capture off, or appointment talk: the
+          // reply is buffered and checked before it is sent (_shared/leads.ts).
+          const plan = planReply(bot, trimmedMessage, leadContext.previousAssistant)
+          const tools = botTools(bot)
+          const runTool = toolRunner(supabase, bot, botId, conversationId, leadContext, now, parseBusinessHours(bot.business_hours))
+          const guarded = plan.guard !== null
+          const reply = plan.guard
+            ? await guardedReply(anthropic, systemPrompt, claudeMessages, bot, trimmedMessage, plan.guard, tools, runTool)
             : await streamReply(
                 anthropic,
                 systemPrompt,
                 claudeMessages,
-                bot.lead_capture_enabled ? [LEAD_TOOL] : [],
+                tools,
                 (text) => controller.enqueue(sseEvent({ type: 'chunk', text })),
-                (name, input) =>
-                  name === LEAD_TOOL_NAME
-                    ? createLead(supabase, botId, conversationId, input, leadContext, bot.name)
-                    : Promise.resolve({ ok: false, message: 'Bilinmeyen araç' }),
+                runTool,
               )
           // Diagnostics for the owner (like Server-Timing; not in public-chat).
           if ('checks' in reply) controller.enqueue(sseEvent({ type: 'guard', checks: reply.checks }))
-          // Buffered text, the fixed redirect (lead capture off), or on a
-          // refusal only the redirect.
-          const { send, content } = finishReply(bot, trimmedMessage, reply, !guarded)
+          // Buffered text, the fixed redirect sentence, or on a refusal only
+          // the redirect.
+          const { send, content } = finishReply(bot, plan, reply, !guarded)
           if (send) controller.enqueue(sseEvent({ type: 'chunk', text: send }))
           assistantContent = content
           const sources = reply.refused
@@ -259,6 +266,8 @@ Deno.serve(async (req: Request) => {
               input_tokens: inputTokens,
               output_tokens: outputTokens,
               thinking_tokens: reply.thinkingTokens,
+              // Owner diagnostics: which tools ran and whether they succeeded.
+              tool_calls: reply.toolCalls,
               sources,
             }),
           )

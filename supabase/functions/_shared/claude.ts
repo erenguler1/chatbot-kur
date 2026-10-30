@@ -27,7 +27,7 @@ export interface ReplyResult {
   // Part of outputTokens spent on thinking (usage.output_tokens_details).
   thinkingTokens: number
   refused: boolean
-  toolCalls: Array<{ name: string; ok: boolean }>
+  toolCalls: Array<{ name: string; ok: boolean; saved?: ToolOutcome['saved'] }>
 }
 
 export async function streamReply(
@@ -77,7 +77,7 @@ export async function streamReply(
     for (const block of final.content) {
       if (block.type !== 'tool_use') continue
       const outcome = await runTool(block.name, block.input)
-      result.toolCalls.push({ name: block.name, ok: outcome.ok })
+      result.toolCalls.push({ name: block.name, ok: outcome.ok, ...(outcome.saved ? { saved: outcome.saved } : {}) })
       toolResults.push({
         type: 'tool_result',
         tool_use_id: block.id,

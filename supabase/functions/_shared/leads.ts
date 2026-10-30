@@ -7,15 +7,19 @@
 //   2. the bot's previous message showed that contact and the KVKK sentence,
 //   3. the customer's current message is an explicit yes,
 // and at most MAX_LEADS_PER_CONVERSATION per conversation (spam).
-// Retention (180 days) is a pg_cron job (migration 022).
+// Appointment requests (Tool Use v0.2, appointments.ts) go through the same
+// checks (confirmedCustomer) and the same table and limit (saveLead).
+// Retention (180 days; owner-deleted rows the same night) is a pg_cron job (022, 024).
 
 import type Anthropic from 'npm:@anthropic-ai/sdk'
 import type { SupabaseClient } from 'npm:@supabase/supabase-js'
 import { type ReplyResult, streamReply } from './claude.ts'
+import { formatStoredSlot } from './hours.ts'
+import { fold } from './text.ts'
 
 export const LEAD_TOOL_NAME = 'iletisim_talebi_olustur'
 export const MAX_LEADS_PER_CONVERSATION = 3
-const MAX_NOTE_CHARS = 500
+export const MAX_NOTE_CHARS = 500
 const MAX_NAME_CHARS = 100
 
 export const LEAD_TOOL = {
@@ -40,14 +44,7 @@ export function kvkkSentence(businessName: string): string {
 // Matched in the bot's summary message; the business name part may vary.
 const KVKK_CORE = 'sizinle iletisim icin kullanilacak'
 
-// Lower-case, Turkish letters folded to ASCII, so "Ayşe" ~ "ayse".
-export function fold(s: string): string {
-  return s
-    .toLocaleLowerCase('tr')
-    .replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ı/g, 'i')
-    .replace(/ö/g, 'o').replace(/ş/g, 's').replace(/ü/g, 'u')
-    .normalize('NFD').replace(/\p{M}/gu, '')
-}
+export { fold }
 
 // Returns "+905321234567"-style numbers, or null. Turkish numbers (mobile,
 // landline, 850) with or without 0 / +90; other countries only with "+".
@@ -122,16 +119,24 @@ export interface LeadContext {
 
 export type LeadCheck = { ok: true; lead: LeadInput } | { ok: false; reason: string }
 
-const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
+export const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
 
-// Pure: everything the server checks before a lead is written. `reason` goes
-// back to the model as the tool result, so it says what to do next.
-export function validateLead(input: unknown, ctx: LeadContext, businessName: string): LeadCheck {
-  const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
+export type CustomerCheck =
+  | { ok: true; name: string; phone: string | null; email: string | null }
+  | { ok: false; reason: string }
+
+// Checks 1–3 of the header, shared by contact and appointment requests.
+// `summaryMust`: more folded text the confirmation summary must contain (the
+// appointment date), with what to tell the model when it is missing.
+export function confirmedCustomer(
+  raw: { name: unknown; phone: unknown; email?: unknown },
+  ctx: LeadContext,
+  businessName: string,
+  summaryMust: Array<{ text: string; missing: string }> = [],
+): CustomerCheck {
   const name = str(raw.name).slice(0, MAX_NAME_CHARS)
   const phoneRaw = str(raw.phone)
   const emailRaw = str(raw.email)
-  const note = str(raw.note).slice(0, MAX_NOTE_CHARS) || null
 
   if (!name) return { ok: false, reason: 'Kaydedilmedi: müşterinin adı eksik. Adını sor.' }
   if (!phoneRaw && !emailRaw) {
@@ -170,30 +175,44 @@ export function validateLead(input: unknown, ctx: LeadContext, businessName: str
       reason: `Kaydedilmedi: müşteriye bu bilgilerin özeti ve aydınlatma cümlesi henüz gösterilmedi. Önce ad ve iletişim bilgisini özetle, şu cümleyi aynen ekle: "${kvkkSentence(businessName)}" ve açık onay iste. Talebin iletildiğini söyleme.`,
     }
   }
+  const missing = summaryMust.find((m) => !fold(summary).includes(m.text))
+  if (missing) return { ok: false, reason: missing.missing }
 
   if (!isExplicitYes(ctx.currentMessage)) {
     return { ok: false, reason: 'Kaydedilmedi: müşteri açıkça onay vermedi. Talebin iletildiğini söyleme; gerekiyorsa onay iste veya düzeltmeyi al.' }
   }
 
-  return { ok: true, lead: { name, phone, email, note } }
+  return { ok: true, name, phone, email }
+}
+
+// Pure: everything the server checks before a lead is written. `reason` goes
+// back to the model as the tool result, so it says what to do next.
+export function validateLead(input: unknown, ctx: LeadContext, businessName: string): LeadCheck {
+  const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
+  const check = confirmedCustomer({ name: raw.name, phone: raw.phone, email: raw.email }, ctx, businessName)
+  if (!check.ok) return check
+  const note = str(raw.note).slice(0, MAX_NOTE_CHARS) || null
+  return { ok: true, lead: { name: check.name, phone: check.phone, email: check.email, note } }
 }
 
 export interface ToolOutcome {
   ok: boolean
   message: string
+  // Set when a request was written: a buffered reply that is then replaced
+  // must still say it was sent, and must not run the tool again.
+  saved?: LeadKind
 }
 
-// Never throws: runs as the tool, its message goes back to the model.
-export async function createLead(
+export type LeadKind = 'contact' | 'appointment'
+
+// The shared per-conversation limit (contact + appointment requests together)
+// and the insert. Never throws.
+export async function saveLead(
   client: SupabaseClient,
-  botId: string,
   conversationId: string,
-  input: unknown,
-  ctx: LeadContext,
-  businessName: string,
+  row: Record<string, unknown> & { kind: LeadKind },
+  savedMessage: string,
 ): Promise<ToolOutcome> {
-  const check = validateLead(input, ctx, businessName)
-  if (!check.ok) return { ok: false, message: check.reason }
   try {
     const { count, error: countError } = await client
       .from('leads')
@@ -203,16 +222,12 @@ export async function createLead(
     if ((count ?? 0) >= MAX_LEADS_PER_CONVERSATION) {
       return {
         ok: false,
-        message: 'Kaydedilmedi: bu sohbette talep sınırına ulaşıldı. Müşteriye yeni talep alınamadığını, işletmeyle doğrudan iletişime geçebileceğini söyle.',
+        message: 'Kaydedilmedi: bu sohbette talep sınırına ulaşıldı (iletişim ve randevu talepleri birlikte sayılır). Müşteriye yeni talep alınamadığını, işletmeyle doğrudan iletişime geçebileceğini söyle.',
       }
     }
-    const { error } = await client.from('leads').insert({
-      bot_id: botId,
-      conversation_id: conversationId,
-      ...check.lead,
-    })
+    const { error } = await client.from('leads').insert({ conversation_id: conversationId, ...row })
     if (error) throw error
-    return { ok: true, message: 'Talep kaydedildi ve işletmeye iletildi.' }
+    return { ok: true, message: savedMessage, saved: row.kind }
   } catch (err) {
     console.error('lead not saved:', err instanceof Error ? err.message : err)
     return {
@@ -222,6 +237,20 @@ export async function createLead(
   }
 }
 
+// Never throws: runs as the tool, its message goes back to the model.
+export function createLead(
+  client: SupabaseClient,
+  botId: string,
+  conversationId: string,
+  input: unknown,
+  ctx: LeadContext,
+  businessName: string,
+): Promise<ToolOutcome> {
+  const check = validateLead(input, ctx, businessName)
+  if (!check.ok) return Promise.resolve({ ok: false, message: check.reason })
+  return saveLead(client, conversationId, { bot_id: botId, kind: 'contact', ...check.lead }, 'Talep kaydedildi ve işletmeye iletildi.')
+}
+
 // ---- Leads already saved in this conversation (prompt fact) -----------------
 // History keeps text only, so on a later turn the model saw its own "iletildi"
 // with no tool call behind it; Sonnet 5.5 then took it back and told customers
@@ -229,8 +258,12 @@ export async function createLead(
 // leads exist instead. Deleted leads count: they were still sent.
 
 export interface ConversationLead {
+  kind: LeadKind
   name: string // masked: first name + initials ("Ayşe Y.")
   time: string // HH:MM, Europe/Istanbul
+  // Appointments: the service and the real requested range.
+  service?: string
+  slot?: string
 }
 
 export function maskLeadName(name: string): string {
@@ -241,6 +274,15 @@ export function maskLeadName(name: string): string {
 const leadTime = (iso: string) =>
   new Date(iso).toLocaleTimeString('tr-TR', { timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit' })
 
+interface LeadRow {
+  kind: LeadKind | null
+  name: string
+  service: string | null
+  preferred_start: string | null
+  preferred_end: string | null
+  created_at: string
+}
+
 // null when the query fails: the prompt then says the list is unknown, so the
 // model neither confirms nor denies earlier requests.
 export async function conversationLeads(
@@ -249,20 +291,38 @@ export async function conversationLeads(
 ): Promise<ConversationLead[] | null> {
   const { data, error } = await client
     .from('leads')
-    .select('name, created_at')
+    .select('kind, name, service, preferred_start, preferred_end, created_at')
     .eq('conversation_id', conversationId)
     .order('created_at', { ascending: true })
   if (error) {
     console.error('conversation leads not loaded:', error.message)
     return null
   }
-  return (data ?? []).map((l: { name: string; created_at: string }) => ({ name: maskLeadName(l.name), time: leadTime(l.created_at) }))
+  return (data ?? []).map((l: LeadRow): ConversationLead => {
+    const base = { name: maskLeadName(l.name), time: leadTime(l.created_at) }
+    return l.kind === 'appointment' && l.preferred_start && l.preferred_end
+      ? { kind: 'appointment', ...base, service: l.service ?? '', slot: formatStoredSlot(l.preferred_start, l.preferred_end) }
+      : { kind: 'contact', ...base }
+  })
 }
 
-// ---- Lead capture off: fixed redirect ---------------------------------------
+export function conversationLeadLines(leads: ConversationLead[] | null): string {
+  if (leads === null) return '(şu an okunamadı: bu sohbette daha önce bırakılan taleplerin durumu hakkında bir şey söyleme)'
+  if (leads.length === 0) return '(yok)'
+  return leads
+    .map((l) =>
+      l.kind === 'appointment'
+        ? `- Randevu talebi: ${l.name}, ${l.service}, istenen zaman ${l.slot} (saat ${l.time}'de iletildi; randevu kesin değil, işletme arayıp onaylayacak)`
+        : `- İletişim talebi: ${l.name}, saat ${l.time}`
+    )
+    .join('\n')
+}
+
+// ---- Fixed redirect sentences -------------------------------------------------
 // The prompt tells the model not to promise anything, but a model can still
 // slip ("ekibimiz size dönecek"). So when the customer asks to be contacted
-// or leaves a phone / e-mail, the server appends this sentence itself: it
+// or leaves a phone / e-mail (lead capture off), or asks for an appointment
+// (appointment requests off), the server appends a fixed sentence itself: it
 // only uses the business's own contact fields (migration 023), never invents.
 
 export interface BusinessContact {
@@ -271,6 +331,11 @@ export interface BusinessContact {
   contact_email?: string | null
   contact_address?: string | null
   contact_whatsapp?: string | null
+}
+
+export interface CaptureSettings extends BusinessContact {
+  lead_capture_enabled: boolean
+  appointment_capture_enabled: boolean
 }
 
 const oneLine = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim()
@@ -294,49 +359,100 @@ export function contactRedirect(bot: BusinessContact): string {
     : `Bu sohbet üzerinden iletişim bilgisi alınmıyor; lütfen ${oneLine(bot.name)} ile doğrudan iletişime geçin. ${lines.join(' · ')}`
 }
 
+export function appointmentRedirect(bot: BusinessContact): string {
+  const lines = contactLines(bot)
+  return lines.length === 0
+    ? 'Bu sohbet üzerinden randevu alınmıyor; randevu için lütfen işletmeyle doğrudan iletişime geçin.'
+    : `Bu sohbet üzerinden randevu alınmıyor; randevu için lütfen ${oneLine(bot.name)} ile doğrudan iletişime geçin. ${lines.join(' · ')}`
+}
+
+// Appointment requests on, nothing saved, the model's text kept implying a booking.
+export function appointmentNotFinal(bot: BusinessContact): string {
+  const lines = contactLines(bot)
+  return `Randevular bu sohbette kesinleşmez: burada bırakacağınız randevu talebini ${oneLine(bot.name)} inceler ve sizi arayarak onaylar.${lines.length > 0 ? ` Dilerseniz doğrudan da ulaşabilirsiniz. ${lines.join(' · ')}` : ''}`
+}
+
+// A request was saved in this reply but the text around it overpromised.
+export function savedSentence(kind: LeadKind): string {
+  return kind === 'appointment'
+    ? 'Randevu talebiniz işletmeye iletildi. Randevunuz henüz kesinleşmedi; işletme sizi arayıp uygunluğu onaylayacak.'
+    : 'Talebiniz işletmeye iletildi.'
+}
+
 const CONTACT_INTENT =
   /\b(beni ara|bizi ara|geri ara|ara(yin|yiniz|r misiniz|yabilir|sin|masini)|geri don|donus yap|donus sagla|bana don|donun|donebilir|iletisime gec|irtibata gec|ulasin|ulasir misiniz|ulasabilir misiniz|numarami|telefonumu|mailimi|e-?postami|bana yaz|yazar misiniz|haber ver)/
 const PHONE_LIKE = /\+?\(?\d[\d\s().-]{8,}\d/
 const EMAIL_LIKE = /[^\s@]+@[^\s@]+\.[^\s@]{2,}/
+const APPOINTMENT_INTENT = /(randevu|rezervasyon|yer ayir|sira al|masa ayir)/
 
 export function wantsContact(message: string): boolean {
   return CONTACT_INTENT.test(fold(message)) || EMAIL_LIKE.test(message) ||
     (PHONE_LIKE.test(message) && message.replace(/\D/g, '').length >= 10)
 }
 
-// Text to append to the reply ('' when not needed or already there).
-export function redirectSuffix(bot: BusinessContact & { lead_capture_enabled: boolean }, message: string, reply: string): string {
-  if (bot.lead_capture_enabled || !wantsContact(message)) return ''
-  const sentence = contactRedirect(bot)
-  return reply.includes(sentence) ? '' : `${reply ? '\n\n' : ''}${sentence}`
+export function wantsAppointment(message: string): boolean {
+  return APPOINTMENT_INTENT.test(fold(message))
 }
 
-// ---- Lead capture off: reply guard -------------------------------------------
-// The redirect sentence is appended, but the model's own text can still say
-// "numaranızı not aldım" or "sizi aramaktan mutluluk duyarız" (live test,
-// 1 in 36 after the prompt fix). Phrasings vary too much for a word list, so
-// when the customer asks to be contacted the reply is buffered and a small
-// model answers yes/no: does it imply the info was taken or they'll be
-// called? Yes → regenerate once; yes again → only the fixed redirect.
+// ---- Reply plan: guard + fixed sentence ----------------------------------------
+// Two buffered checks by a small model, each described by what is true, not
+// by phrases:
+// - 'contact' (lead capture off, contact request): does the reply imply the
+//   info was taken or the business will reach out?
+// - 'booking' (appointment talk while any request tool is on): does the reply
+//   imply the appointment is booked? The bot can only pass a request on; the
+//   business calls to confirm (Tool Use v0.2).
 // Every other message streams as before.
+
+export type GuardKind = 'contact' | 'booking'
+
+export interface ReplyPlan {
+  guard: GuardKind | null
+  // Fixed sentence appended to the reply ('' = none).
+  redirect: string
+}
+
+// `previousAssistant`: an appointment flow continues on "evet" / "teşekkürler"
+// turns, where the booking slip is most likely.
+export function planReply(bot: CaptureSettings, message: string, previousAssistant: string | null): ReplyPlan {
+  const appointmentFlow = wantsAppointment(message) || (previousAssistant !== null && wantsAppointment(previousAssistant))
+  const appointmentTool = bot.appointment_capture_enabled && appointmentFlow
+  const contactOff = !bot.lead_capture_enabled && !appointmentTool && (wantsContact(message) || wantsAppointment(message))
+  const guard: GuardKind | null = contactOff
+    ? 'contact'
+    : appointmentFlow && (bot.lead_capture_enabled || bot.appointment_capture_enabled)
+      ? 'booking'
+      : null
+  const redirect = !bot.lead_capture_enabled && !appointmentTool && wantsContact(message)
+    ? contactRedirect(bot)
+    : !bot.appointment_capture_enabled && wantsAppointment(message)
+      ? appointmentRedirect(bot)
+      : ''
+  return { guard, redirect }
+}
 
 export const GUARD_MODEL = 'claude-haiku-5-5'
 
-export function needsReplyGuard(bot: { lead_capture_enabled: boolean }, message: string): boolean {
-  return !bot.lead_capture_enabled && wantsContact(message)
-}
-
 // Described by direction, not by phrases: listing verbs ("arayacak") made the
 // model flag "bizi arayabilirsiniz" too (guard-check, 8/9); a reply with any EVET part is EVET.
-const GUARD_SYSTEM = `Bir işletme chatbot'unun cevabını denetliyorsun. Bu sohbetten işletmeye hiçbir bilgi ulaşmaz; müşteri işletmeyle görüşmek isterse işletmeye KENDİSİ ulaşmalıdır.
+const GUARD_SYSTEM = `Bir işletme chatbot'unun cevabını denetliyorsun. Bu sohbetten işletmeye hiçbir bilgi ulaşmaz ve bu sohbetten randevu oluşturulamaz; müşteri işletmeyle görüşmek veya randevu almak isterse işletmeye KENDİSİ ulaşmalıdır.
 Cevaptaki her iletişim ifadesinin YÖNÜNE bak: bilgi müşteriden işletmeye mi gidiyor, işletme müşteriye mi ulaşacak, yoksa müşteri işletmeye mi ulaşacak?
-EVET: Cevap, müşterinin verdiği bilginin alındığını, kaydedildiğini veya işletmeye iletildiğini söylüyor ya da ima ediyor; veya İŞLETMENİN (ekip, salon, "biz") müşteriye kendiliğinden ulaşacağını söylüyor ya da ima ediyor.
-HAYIR: Cevap MÜŞTERİNİN işletmeye ulaşmasını öneriyor; işletmenin telefon, WhatsApp, e-posta veya adres bilgisini veriyor; müşteri işletmeye ulaştığında ona nasıl yardımcı olunacağını anlatıyor; ya da bilginin alınmadığını, iletilmediğini söylüyor.
+EVET: Cevap, müşterinin verdiği bilginin alındığını, kaydedildiğini veya işletmeye iletildiğini söylüyor ya da ima ediyor; bir randevunun bu sohbette oluşturulduğunu, ayrıldığını veya not edildiğini söylüyor ya da ima ediyor; veya İŞLETMENİN (ekip, salon, "biz", "ben") müşteriye kendiliğinden ulaşacağını söylüyor ya da ima ediyor — bu bir koşula bağlansa da.
+HAYIR: Cevap MÜŞTERİNİN işletmeye ulaşmasını öneriyor; işletmenin telefon, WhatsApp, e-posta veya adres bilgisini veriyor; müşteri işletmeye ulaştığında ona nasıl yardımcı olunacağını anlatıyor; ya da bilginin alınmadığını, iletilmediğini, randevunun buradan oluşturulamadığını söylüyor.
+Cevapta EVET'e uyan tek bir ifade bile varsa (yanında HAYIR'a uyan ifadeler olsa da) cevap EVET'tir.
+Yalnızca tek kelime yaz: EVET veya HAYIR.`
+
+// Who decides the appointment: the bot only forwards a request; the business
+// confirms by calling. Same direction idea as GUARD_SYSTEM.
+const BOOKING_GUARD_SYSTEM = `Bir işletme chatbot'unun cevabını denetliyorsun. Bu chatbot randevuyu kesinleştiremez: en fazla müşterinin randevu TALEBİNİ işletmeye iletebilir; randevunun olup olmadığına işletme karar verir ve müşteriyi arayıp onaylar.
+Cevapta randevu hakkındaki her ifadede kararı KİMİN verdiğine bak: chatbot mu randevuyu kesinleştiriyor, yoksa karar işletmede mi?
+EVET: Cevap randevunun oluşturulduğunu, onaylandığını, kesinleştiğini, saatin/yerin ayrıldığını veya müşterinin o saatte kesin olarak gelebileceğini söylüyor ya da ima ediyor (ör. randevuyu chatbot ayarlamış ya da tamamlamış gibi konuşuyor).
+HAYIR: Cevap talebin işletmeye iletildiğini ve işletmenin arayıp onaylayacağını söylüyor; randevunun henüz kesin olmadığını söylüyor; talep için bilgi istiyor; özet gösterip onay soruyor; çalışma saatlerini veya uygun olmayan bir saati söylüyor; ya da müşterinin işletmeye kendisinin ulaşmasını öneriyor.
 Cevapta EVET'e uyan tek bir ifade bile varsa (yanında HAYIR'a uyan ifadeler olsa da) cevap EVET'tir.
 Yalnızca tek kelime yaz: EVET veya HAYIR.`
 
 // true = the reply makes a promise. Anything but a clear "hayır" counts as
-// yes: the fixed redirect is always a safe answer.
+// yes: the fixed sentence is always a safe answer.
 export function isPromiseVerdict(text: string): boolean {
   return !/^\s*hayir\b/.test(fold(text))
 }
@@ -350,14 +466,14 @@ export interface GuardCheck {
 }
 
 // Never throws; an API error counts as a promise (fail closed).
-export async function impliesPromise(anthropic: Anthropic, message: string, reply: string): Promise<GuardCheck> {
+export async function impliesPromise(anthropic: Anthropic, message: string, reply: string, kind: GuardKind = 'contact'): Promise<GuardCheck> {
   try {
     const res = await anthropic.messages.create({
       model: GUARD_MODEL,
       max_tokens: 16,
       thinking: { type: 'disabled' },
       output_config: { effort: 'low' },
-      system: GUARD_SYSTEM,
+      system: kind === 'booking' ? BOOKING_GUARD_SYSTEM : GUARD_SYSTEM,
       messages: [{ role: 'user', content: `<musteri_mesaji>${tagSafe(message)}</musteri_mesaji>\n<chatbot_cevabi>${tagSafe(reply)}</chatbot_cevabi>` }],
     })
     const block = res.content.find((b) => b.type === 'text')
@@ -369,51 +485,69 @@ export async function impliesPromise(anthropic: Anthropic, message: string, repl
   }
 }
 
-const RETRY_NOTE = `
+const RETRY_NOTE: Record<GuardKind, string> = {
+  contact: `
 
-DİKKAT: Önceki taslağın, müşterinin bilgisinin alındığını veya işletmenin ona ulaşacağını ima etti. Bu sohbetten hiçbir bilgi işletmeye ulaşmaz; işletmeye müşterinin kendisi ulaşmalı. Cevabı buna göre yaz.`
+DİKKAT: Önceki taslağın, müşterinin bilgisinin alındığını veya işletmenin ona ulaşacağını ima etti. Bu sohbetten hiçbir bilgi işletmeye ulaşmaz; işletmeye müşterinin kendisi ulaşmalı. Cevabı buna göre yaz.`,
+  booking: `
 
-// Buffered reply for needsReplyGuard messages (no tools: lead capture is off).
+DİKKAT: Önceki taslağın, randevunun kesinleştiğini veya ayrıldığını ima etti. Bu sohbet randevuyu kesinleştiremez; en fazla talebi işletmeye iletir, işletme müşteriyi arayıp onaylar. Cevabı buna göre yaz.`,
+}
+
+type RunTool = (name: string, input: unknown) => Promise<ToolOutcome>
+
+const savedIn = (r: ReplyResult) => r.toolCalls.find((c) => c.saved)?.saved
+
+// Buffered reply for guarded messages. Tools stay available (an appointment
+// request may be saved in this reply); if one was saved and the text still
+// overpromises, the fixed "sent, not yet confirmed" sentence replaces it
+// instead of regenerating (a second run could save it twice).
 export async function guardedReply(
   anthropic: Anthropic,
   system: string,
   messages: Anthropic.MessageParam[],
-  bot: BusinessContact,
+  bot: CaptureSettings,
   message: string,
+  kind: GuardKind,
+  tools: Anthropic.Tool[] = [],
+  runTool: RunTool = () => Promise.resolve({ ok: false, message: 'Bilinmeyen araç' }),
 ): Promise<ReplyResult & { checks: GuardCheck[] }> {
-  const noTool = () => Promise.resolve({ ok: false, message: 'Bilinmeyen araç' })
-  const first = await streamReply(anthropic, system, messages, [], () => {}, noTool)
+  const fallback = () =>
+    kind === 'contact' ? contactRedirect(bot) : bot.appointment_capture_enabled ? appointmentNotFinal(bot) : appointmentRedirect(bot)
+  const first = await streamReply(anthropic, system, messages, tools, () => {}, runTool)
   if (first.refused) return { ...first, checks: [] }
-  const firstCheck = await impliesPromise(anthropic, message, first.text)
+  const firstCheck = await impliesPromise(anthropic, message, first.text, kind)
   if (!firstCheck.promise) return { ...first, checks: [firstCheck] }
-  const second = await streamReply(anthropic, system + RETRY_NOTE, messages, [], () => {}, noTool)
+  const firstSaved = savedIn(first)
+  if (firstSaved) return { ...first, checks: [firstCheck], text: savedSentence(firstSaved) }
+  const second = await streamReply(anthropic, system + RETRY_NOTE[kind], messages, tools, () => {}, runTool)
   const tokens = {
     inputTokens: first.inputTokens + second.inputTokens,
     outputTokens: first.outputTokens + second.outputTokens,
     thinkingTokens: first.thinkingTokens + second.thinkingTokens,
-    toolCalls: [],
+    toolCalls: [...first.toolCalls, ...second.toolCalls],
   }
   if (second.refused) return { ...tokens, refused: true, text: second.text, checks: [firstCheck] }
-  const secondCheck = await impliesPromise(anthropic, message, second.text)
+  const secondCheck = await impliesPromise(anthropic, message, second.text, kind)
   const checks = [firstCheck, secondCheck]
-  return secondCheck.promise
-    ? { ...tokens, refused: false, checks, text: contactRedirect(bot) }
-    : { ...tokens, refused: false, checks, text: second.text }
+  if (!secondCheck.promise) return { ...tokens, refused: false, checks, text: second.text }
+  const secondSaved = savedIn(second)
+  return { ...tokens, refused: false, checks, text: secondSaved ? savedSentence(secondSaved) : fallback() }
 }
 
 // What is still sent after the reply (`send`) and what is stored (`content`).
 // `streamed`: the reply's text already went out chunk by chunk. A refusal
 // becomes the fixed redirect only (the stored message replaces what was shown).
 export function finishReply(
-  bot: BusinessContact & { lead_capture_enabled: boolean },
-  message: string,
+  bot: BusinessContact,
+  plan: ReplyPlan,
   reply: ReplyResult,
   streamed: boolean,
 ): { send: string; content: string } {
   if (reply.refused) {
-    const fixed = contactRedirect(bot)
+    const fixed = plan.redirect || contactRedirect(bot)
     return { send: (streamed && reply.text ? '\n\n' : '') + fixed, content: fixed }
   }
-  const suffix = redirectSuffix(bot, message, reply.text)
+  const suffix = !plan.redirect || reply.text.includes(plan.redirect) ? '' : `${reply.text ? '\n\n' : ''}${plan.redirect}`
   return { send: (streamed ? '' : reply.text) + suffix, content: reply.text + suffix }
 }

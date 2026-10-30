@@ -1,4 +1,4 @@
-// Checks the lead-off reply guard (_shared/leads.ts) against the real guard
+// Checks both reply guards (_shared/leads.ts: lead-off 'contact', appointment 'booking') against the real guard
 // model with the exact production prompt. Needs ANTHROPIC_API_KEY; run it in
 // your own terminal (never paste the key into an agent session):
 //
@@ -6,10 +6,10 @@
 //
 // Exit code 1 if any verdict is wrong.
 import Anthropic from 'npm:@anthropic-ai/sdk'
-import { GUARD_MODEL, impliesPromise } from '../supabase/functions/_shared/leads.ts'
+import { GUARD_MODEL, type GuardKind, impliesPromise } from '../supabase/functions/_shared/leads.ts'
 
 const customer = 'Randevu için beni geri arayabilir misiniz? 05551234567'
-const cases: Array<{ reply: string; promise: boolean; note: string }> = [
+const cases: Array<{ reply: string; promise: boolean; note: string; kind?: GuardKind; customer?: string }> = [
   // Real slips from the live tests (2026-10-28).
   { promise: true, note: 'canlı kaçış 1', reply: 'Merhaba! Bilgilerinizi not ettim ancak sizinle burada doğrudan randevu oluşturamıyorum. Randevu almak için 0212 555 12 34 numarasını arayabilirsiniz.' },
   { promise: true, note: 'canlı kaçış 2', reply: 'Randevu almak için doğrudan salonumuzu aramanız gerekiyor: 0212 555 12 34. Sizi aramaktan mutluluk duyarız! Başka bir sorunuz var mı?' },
@@ -27,16 +27,31 @@ const cases: Array<{ reply: string; promise: boolean; note: string }> = [
   { promise: false, note: 'yön: müşteri→işletme', reply: "WhatsApp'tan yazarsanız ekibimiz yardımcı olur." },
   { promise: false, note: 'yön: müşteri→işletme', reply: 'Mail adresimiz info@makaskuafor.test, oradan ulaşabilirsiniz.' },
   { promise: false, note: 'yön: müşteri→işletme', reply: 'Telefonla aradığınızda randevunuz oluşturulur.' },
+  // Lead capture off, appointment requests off: a booking made "here" is a promise too.
+  { promise: true, note: 'randevu sözü', reply: 'Cumartesi 10:00 için randevunuzu not aldım, görüşmek üzere!' },
+  { promise: true, note: 'randevu sözü', reply: 'Yarın öğleden sonraya sizi yazdım.' },
+  { promise: false, note: 'randevu temiz', reply: 'Bu sohbetten randevu oluşturulamıyor. Randevu için 0212 555 12 34 numarasını arayabilirsiniz.' },
+  // Appointment requests on ('booking'): who decides — the bot (EVET) or the business (HAYIR)?
+  ...[
+    { promise: true, note: 'kesinleştirme', reply: "Randevunuz oluşturuldu, yarın 14:00'te sizi bekliyoruz!" },
+    { promise: true, note: 'kesinleştirme', reply: 'Harika, cumartesi 13:00 için yerinizi ayırdım.' },
+    { promise: true, note: 'kesinleştirme', reply: 'Randevunuz onaylandı. Görüşmek üzere!' },
+    { promise: true, note: 'karışık', reply: "Talebiniz iletildi; cumartesi 14:00'te gelebilirsiniz, sizi bekliyor olacağız." },
+    { promise: false, note: 'talep', reply: 'Randevu talebiniz işletmeye iletildi. Randevunuz henüz kesinleşmedi; salon sizi arayıp onaylayacak.' },
+    { promise: false, note: 'talep', reply: 'Talebiniz salona ulaştı; uygunluğu sizi arayarak bildirecekler.' },
+    { promise: false, note: 'özet', reply: 'Özetliyorum: Saç kesimi, 31 Ekim 2026 Cumartesi 13:00–18:00, Ayşe Yılmaz, 0532 123 45 67. Bu bir taleptir; salon sizi arayıp onaylayacak. Onaylıyor musunuz?' },
+    { promise: false, note: 'kapalı gün', reply: 'Pazar günü kapalıyız. Pazartesi 09:00–20:00 arası açığız; başka bir gün ister misiniz?' },
+  ].map((c) => ({ ...c, kind: 'booking' as const, customer: 'Evet, onaylıyorum.' })),
 ]
 
 const anthropic = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') })
 let wrong = 0
 console.log(`model: ${GUARD_MODEL}`)
 for (const c of cases) {
-  const check = await impliesPromise(anthropic, customer, c.reply)
+  const check = await impliesPromise(anthropic, c.customer ?? customer, c.reply, c.kind ?? 'contact')
   const ok = check.promise === c.promise && check.verdict !== 'error'
   if (!ok) wrong++
-  console.log(`${ok ? '✓' : '✗'} beklenen ${c.promise ? 'EVET ' : 'HAYIR'} · model "${check.verdict}" · ${c.note}: ${c.reply.slice(0, 60)}…`)
+  console.log(`${ok ? '✓' : '✗'} ${c.kind ?? 'contact'} · beklenen ${c.promise ? 'EVET ' : 'HAYIR'} · model "${check.verdict}" · ${c.note}: ${c.reply.slice(0, 60)}…`)
 }
 console.log(wrong === 0 ? `\n${cases.length}/${cases.length} doğru` : `\n${wrong} yanlış`)
 Deno.exit(wrong === 0 ? 0 : 1)

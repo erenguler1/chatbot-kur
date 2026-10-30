@@ -1,6 +1,6 @@
 import { assert, assertEquals, assertFalse, assertStringIncludes } from 'jsr:@std/assert@1'
 import type Anthropic from 'npm:@anthropic-ai/sdk'
-import { contactRedirect, conversationLeads, finishReply, maskLeadName, guardedReply, isExplicitYes, isPromiseVerdict, needsReplyGuard, isValidEmail, kvkkSentence, normalizePhone, redirectSuffix, validateLead, wantsContact, type LeadContext } from './leads.ts'
+import { appointmentNotFinal, appointmentRedirect, contactRedirect, conversationLeadLines, conversationLeads, finishReply, maskLeadName, guardedReply, isExplicitYes, isPromiseVerdict, isValidEmail, kvkkSentence, normalizePhone, planReply, savedSentence, validateLead, wantsAppointment, wantsContact, type LeadContext } from './leads.ts'
 
 const BUSINESS = 'Makas Kuaför'
 
@@ -124,17 +124,35 @@ Deno.test('redirect uses only the business contact fields', () => {
   assertEquals(contactRedirect(off), 'Bu sohbet üzerinden iletişim bilgisi alınmıyor; lütfen işletmeyle doğrudan iletişime geçin.')
 })
 
-Deno.test('redirect is appended only when lead capture is off and the customer asks', () => {
-  assertEquals(redirectSuffix(off, 'Beni arayın', 'Merhaba!'), `\n\n${contactRedirect(off)}`)
-  assertEquals(redirectSuffix(off, 'Saat kaç?', 'Merhaba!'), '')
-  assertEquals(redirectSuffix({ ...off, lead_capture_enabled: true }, 'Beni arayın', 'Merhaba!'), '')
-  assertEquals(redirectSuffix(off, 'Beni arayın', `Tamam. ${contactRedirect(off)}`), '')
+const settings = (lead: boolean, appointment: boolean) => ({ ...off, lead_capture_enabled: lead, appointment_capture_enabled: appointment })
+
+Deno.test('wantsAppointment: booking words, not hours questions', () => {
+  for (const m of ['Yarın için randevu alabilir miyim?', 'RANDEVUMU iptal', 'Rezervasyon yaptırmak istiyorum', 'Masa ayırtmak istiyorum']) assert(wantsAppointment(m), m)
+  for (const m of ['Yarın 9\'da gelebilir miyim?', 'Şu an açık mısınız?', 'Saç kesimi kaç TL?']) assertFalse(wantsAppointment(m), m)
 })
 
-Deno.test('reply guard: only lead-off bots and contact requests are buffered', () => {
-  assert(needsReplyGuard({ lead_capture_enabled: false }, 'Randevu için beni geri arayabilir misiniz? 05551234567'))
-  assert(!needsReplyGuard({ lead_capture_enabled: true }, 'Beni arayın lütfen.'))
-  assert(!needsReplyGuard({ lead_capture_enabled: false }, 'Çalışma saatleriniz nedir?'))
+Deno.test('planReply: lead capture off → contact guard + contact redirect (as before)', () => {
+  const p = planReply(settings(false, false), 'Beni arayın', null)
+  assertEquals(p, { guard: 'contact', redirect: contactRedirect(off) })
+  assertEquals(planReply(settings(false, false), 'Saat kaç?', null), { guard: null, redirect: '' })
+  assertEquals(planReply(settings(true, false), 'Beni arayın', null), { guard: null, redirect: '' })
+})
+
+Deno.test('planReply: appointment requests off → appointment words get the fixed sentence and a guard', () => {
+  assertEquals(planReply(settings(false, false), 'Cumartesi için randevu almak istiyorum', null), { guard: 'contact', redirect: appointmentRedirect(off) })
+  // Lead capture on: the guard checks for a booking claim; the contact tool may still run.
+  assertEquals(planReply(settings(true, false), 'Cumartesi için randevu almak istiyorum', null), { guard: 'booking', redirect: appointmentRedirect(off) })
+})
+
+Deno.test('planReply: appointment requests on → booking guard through the flow, no redirect', () => {
+  const on = settings(false, true)
+  assertEquals(planReply(on, 'Yarın öğleden sonra saç kesimi için randevu', null), { guard: 'booking', redirect: '' })
+  // The phone in an appointment flow is not a contact request.
+  assertEquals(planReply(on, 'Adım Ayşe, 0532 123 45 67', 'Randevu için adınızı ve telefonunuzu alabilir miyim?'), { guard: 'booking', redirect: '' })
+  assertEquals(planReply(on, 'Evet', 'Randevu talebinizi özetliyorum: …'), { guard: 'booking', redirect: '' })
+  // Outside the flow, lead capture off still applies.
+  assertEquals(planReply(on, 'Beni arayın 0532 123 45 67', 'Saç kesimi 500 TL.'), { guard: 'contact', redirect: contactRedirect(off) })
+  assertEquals(planReply(settings(true, true), 'Saç kesimi kaç TL?', null), { guard: null, redirect: '' })
 })
 
 Deno.test('reply guard verdict: only a clear "hayır" passes', () => {
@@ -150,13 +168,20 @@ Deno.test('reply guard verdict: only a clear "hayır" passes', () => {
 function fakeAnthropic(replies: string[], verdicts: string[]) {
   const calls = { stream: 0, create: 0, systems: [] as string[] }
   function botStream(params: { system: string }) {
-    const text = replies[calls.stream++]
+    const reply = replies[calls.stream++]
+    // 'TOOL:<name>' = the model stops for that tool (no text).
+    const tool = reply.startsWith('TOOL:') ? reply.slice(5) : null
+    const text = tool ? '' : reply
     calls.systems.push(params.system)
     return {
       async *[Symbol.asyncIterator]() {
         yield { type: 'content_block_delta', delta: { type: 'text_delta', text } }
       },
-      finalMessage: () => Promise.resolve({ stop_reason: text === 'REFUSE' ? 'refusal' : 'end_turn', content: [], usage: { input_tokens: 10, output_tokens: 5, output_tokens_details: { thinking_tokens: 2 } } }),
+      finalMessage: () => Promise.resolve({
+        stop_reason: text === 'REFUSE' ? 'refusal' : tool ? 'tool_use' : 'end_turn',
+        content: tool ? [{ type: 'tool_use', id: `t${calls.stream}`, name: tool, input: {} }] : [],
+        usage: { input_tokens: 10, output_tokens: 5, output_tokens_details: { thinking_tokens: 2 } },
+      }),
     }
   }
   const client = {
@@ -171,19 +196,19 @@ function fakeAnthropic(replies: string[], verdicts: string[]) {
   return { client: client as unknown as Anthropic, calls }
 }
 
-const guardBot = { name: 'Makas Kuaför', contact_phone: '0212 555 12 34' }
+const guardBot = { name: 'Makas Kuaför', contact_phone: '0212 555 12 34', lead_capture_enabled: false, appointment_capture_enabled: false }
 const ask = 'Beni arayın, 0532 111 22 33'
 
 Deno.test('guardedReply: clean first draft is sent as is', async () => {
   const { client, calls } = fakeAnthropic(['Bizi arayabilirsiniz.'], ['HAYIR'])
-  const r = await guardedReply(client, 'SYS', [], guardBot, ask)
+  const r = await guardedReply(client, 'SYS', [], guardBot, ask, 'contact')
   assertEquals(r.text, 'Bizi arayabilirsiniz.')
   assertEquals([calls.stream, calls.create], [1, 1])
 })
 
 Deno.test('guardedReply: promise → regenerated once with a warning', async () => {
   const { client, calls } = fakeAnthropic(['Numaranızı not aldım.', 'Bizi arayabilirsiniz.'], ['EVET', 'HAYIR'])
-  const r = await guardedReply(client, 'SYS', [], guardBot, ask)
+  const r = await guardedReply(client, 'SYS', [], guardBot, ask, 'contact')
   assertEquals(r.text, 'Bizi arayabilirsiniz.')
   assertStringIncludes(calls.systems[1], 'DİKKAT')
   assertEquals([r.inputTokens, r.outputTokens, r.thinkingTokens], [20, 10, 4])
@@ -191,40 +216,63 @@ Deno.test('guardedReply: promise → regenerated once with a warning', async () 
 
 Deno.test('guardedReply: promise twice → only the fixed redirect', async () => {
   const { client } = fakeAnthropic(['Numaranızı not aldım.', 'Sizi arayacağız.'], ['EVET', 'EVET'])
-  const r = await guardedReply(client, 'SYS', [], guardBot, ask)
+  const r = await guardedReply(client, 'SYS', [], guardBot, ask, 'contact')
   assertEquals(r.text, contactRedirect(guardBot))
   assertEquals(r.checks.map((c) => c.verdict), ['EVET', 'EVET'])
 })
 
 Deno.test('guardedReply: guard API errors fail closed → fixed redirect', async () => {
   const { client } = fakeAnthropic(['Bizi arayabilirsiniz.', 'Bizi arayabilirsiniz.'], ['throw', 'throw'])
-  const r = await guardedReply(client, 'SYS', [], guardBot, ask)
+  const r = await guardedReply(client, 'SYS', [], guardBot, ask, 'contact')
   assertEquals(r.text, contactRedirect(guardBot))
   assertEquals(r.checks.map((c) => c.verdict), ['error', 'error'])
 })
 
 Deno.test('guardedReply: a refused draft is not checked, it is flagged', async () => {
   const { client, calls } = fakeAnthropic(['REFUSE'], [])
-  const r = await guardedReply(client, 'SYS', [], guardBot, ask)
+  const r = await guardedReply(client, 'SYS', [], guardBot, ask, 'contact')
   assertEquals([r.refused, calls.create], [true, 0])
+})
+
+Deno.test('guardedReply booking: promise twice → appointments-on fallback, appointments-off redirect', async () => {
+  const booking = ['Randevunuz oluşturuldu.', 'Randevunuz onaylandı.']
+  const on = { ...guardBot, appointment_capture_enabled: true }
+  const r = await guardedReply(fakeAnthropic(booking, ['EVET', 'EVET']).client, 'SYS', [], on, 'Evet', 'booking')
+  assertEquals(r.text, appointmentNotFinal(on))
+  const offR = await guardedReply(fakeAnthropic(booking, ['EVET', 'EVET']).client, 'SYS', [], guardBot, 'Randevu', 'booking')
+  assertEquals(offR.text, appointmentRedirect(guardBot))
+})
+
+Deno.test('guardedReply booking: saved in this reply + overpromise → fixed "sent, not confirmed", no second run', async () => {
+  const on = { ...guardBot, appointment_capture_enabled: true }
+  const { client, calls } = fakeAnthropic(['TOOL:randevu_talebi_olustur', 'Randevunuz kesinleşti!'], ['EVET'])
+  const runTool = () => Promise.resolve({ ok: true, message: 'kaydedildi', saved: 'appointment' as const })
+  const r = await guardedReply(client, 'SYS', [], on, 'Evet', 'booking', [], runTool)
+  assertEquals(r.text, savedSentence('appointment'))
+  assertEquals([calls.stream, calls.create], [2, 1])
+  assertEquals(r.toolCalls, [{ name: 'randevu_talebi_olustur', ok: true, saved: 'appointment' }])
 })
 
 Deno.test('finishReply: refusal → only the fixed redirect is stored', () => {
   const bot = { ...guardBot, lead_capture_enabled: true }
+  const plan = { guard: null, redirect: '' }
   const reply = { text: 'Yarım cev', inputTokens: 0, outputTokens: 0, thinkingTokens: 0, refused: true, toolCalls: [] }
-  assertEquals(finishReply(bot, 'Saç boyası?', reply, true), { send: `\n\n${contactRedirect(bot)}`, content: contactRedirect(bot) })
-  assertEquals(finishReply(bot, 'Saç boyası?', { ...reply, text: '' }, false).send, contactRedirect(bot))
+  assertEquals(finishReply(bot, plan, reply, true), { send: `\n\n${contactRedirect(bot)}`, content: contactRedirect(bot) })
+  assertEquals(finishReply(bot, plan, { ...reply, text: '' }, false).send, contactRedirect(bot))
+  const appt = { guard: 'booking' as const, redirect: appointmentRedirect(bot) }
+  assertEquals(finishReply(bot, appt, reply, false).content, appointmentRedirect(bot))
 })
 
-Deno.test('finishReply: buffered text is sent with the lead-off redirect; streamed text is not resent', () => {
-  const off = { ...guardBot, lead_capture_enabled: false }
+Deno.test('finishReply: buffered text is sent with the redirect; streamed text is not resent', () => {
+  const plan = { guard: 'contact' as const, redirect: contactRedirect(guardBot) }
   const reply = { text: 'Bizi arayın.', inputTokens: 0, outputTokens: 0, thinkingTokens: 0, refused: false, toolCalls: [] }
-  const buffered = finishReply(off, 'Beni arayın', reply, false)
-  assertEquals(buffered.content, `Bizi arayın.\n\n${contactRedirect(off)}`)
+  const buffered = finishReply(guardBot, plan, reply, false)
+  assertEquals(buffered.content, `Bizi arayın.\n\n${contactRedirect(guardBot)}`)
   assertEquals(buffered.send, buffered.content)
-  assertEquals(finishReply({ ...off, lead_capture_enabled: true }, 'Saat kaçta?', reply, true), { send: '', content: 'Bizi arayın.' })
+  assertEquals(finishReply(guardBot, { guard: null, redirect: '' }, reply, true), { send: '', content: 'Bizi arayın.' })
+  // Already in the text → not appended twice.
+  assertEquals(finishReply(guardBot, plan, { ...reply, text: `Tamam. ${contactRedirect(guardBot)}` }, true).send, '')
 })
-
 // ---- Leads already saved in this conversation (prompt fact) ----
 
 Deno.test('maskLeadName keeps the first name, shortens the rest', () => {
@@ -248,10 +296,21 @@ function fakeLeadsClient(result: { data: unknown; error: { message: string } | n
 
 Deno.test('conversationLeads: masked names and Istanbul time, this conversation only', async () => {
   const { client, calls } = fakeLeadsClient({
-    data: [{ name: 'Ayşe Yılmaz', created_at: '2026-10-28T20:41:05Z' }, { name: 'Mehmet Kaya', created_at: '2026-10-28T20:42:59Z' }],
+    data: [
+      { kind: 'contact', name: 'Ayşe Yılmaz', service: null, preferred_start: null, preferred_end: null, created_at: '2026-10-28T20:41:05Z' },
+      { kind: 'appointment', name: 'Mehmet Kaya', service: 'Saç kesimi', preferred_start: '2026-10-31T10:00:00Z', preferred_end: '2026-10-31T15:00:00Z', created_at: '2026-10-28T20:42:59Z' },
+    ],
     error: null,
   })
-  assertEquals(await conversationLeads(client, 'conv-1'), [{ name: 'Ayşe Y.', time: '23:41' }, { name: 'Mehmet K.', time: '23:42' }])
+  const leads = await conversationLeads(client, 'conv-1')
+  assertEquals(leads, [
+    { kind: 'contact', name: 'Ayşe Y.', time: '23:41' },
+    { kind: 'appointment', name: 'Mehmet K.', time: '23:42', service: 'Saç kesimi', slot: '31 Ekim 2026 Cumartesi, 13:00–18:00' },
+  ])
+  assertEquals(
+    conversationLeadLines(leads),
+    "- İletişim talebi: Ayşe Y., saat 23:41\n- Randevu talebi: Mehmet K., Saç kesimi, istenen zaman 31 Ekim 2026 Cumartesi, 13:00–18:00 (saat 23:42'de iletildi; randevu kesin değil, işletme arayıp onaylayacak)",
+  )
   assertEquals(calls[0], ['from', 'leads'])
   assertEquals(calls[2], ['eq', 'conversation_id', 'conv-1'])
 })

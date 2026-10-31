@@ -34,3 +34,6 @@ scripts/.reprocess-backup-*
 
 # Model measurement results (scripts/eval)
 scripts/eval/results/
+
+# Claude Code personal settings
+.claude/settings.local.json

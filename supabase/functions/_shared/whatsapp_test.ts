@@ -149,3 +149,27 @@ Deno.test('messageKind', () => {
   assertEquals(messageKind('image'), 'non_text')
   assertEquals(messageKind('whatever'), 'non_text')
 })
+
+Deno.test('parseWebhook: strict timestamps', () => {
+  for (const ts of [null, '', 'abc', 1e20, '1e20', 0, -5]) {
+    const out = parseWebhook(payload([entry('p1', [msg({ type: 'text', text: { body: 'a' }, timestamp: ts })])]))
+    assertEquals(out, [], `timestamp ${String(ts)}`)
+  }
+  const ok = parseWebhook(payload([entry('p1', [msg({ type: 'text', text: { body: 'a' }, timestamp: 1760000000 })])]))
+  assertEquals(ok[0].messages.length, 1)
+})
+
+Deno.test('splitMessage: no empty parts, no lone surrogates', () => {
+  const p = 'b'.repeat(3000)
+  const parts = splitMessage(`${p}\n\n   \n\n${p}\n\n\n\n${p}`)
+  for (const x of parts) assert(x.trim() !== '' && x.length <= 4096)
+  assertEquals(splitMessage('   \n\n  \n\n'.repeat(1000)).length, 0)
+  const emoji = '😀'.repeat(2500) // 5000 UTF-16 units
+  const ep = splitMessage(emoji)
+  assert(ep.length >= 2)
+  for (const x of ep) {
+    assert(x.length <= 4096)
+    assert(x.isWellFormed())
+  }
+  assertEquals(ep.join(''), emoji)
+})

@@ -47,3 +47,16 @@ Deno.test('unparseable error body gives null code', async () => {
   assertEquals(err.status, 502)
   assertEquals(err.code, null)
 })
+
+Deno.test('timeout surfaces as GraphError without details and passes a signal', async () => {
+  let signal: AbortSignal | null | undefined
+  const f = ((_u: string, init?: RequestInit) => {
+    signal = init?.signal
+    return Promise.reject(new DOMException('to 905321234567 timed out', 'TimeoutError'))
+  }) as unknown as typeof fetch
+  const err = await assertRejects(() => sendText({ token: 'T', phoneNumberId: '1', fetch: f }, '905321234567', 'x'), GraphError)
+  assertEquals(err.status, 0)
+  assertEquals(err.code, null)
+  assertFalse(err.message.includes('905321234567'))
+  assert(signal instanceof AbortSignal)
+})

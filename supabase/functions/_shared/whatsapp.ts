@@ -62,15 +62,17 @@ function parseMessage(raw: unknown): InboundMessage | null {
   if (!isRecord(raw)) return null
   const { id, from, type, timestamp } = raw
   if (typeof id !== 'string' || typeof from !== 'string' || typeof type !== 'string') return null
-  const seconds = Number(timestamp)
-  if (!Number.isFinite(seconds)) return null
+  const seconds = typeof timestamp === 'string' && timestamp.trim() !== '' ? Number(timestamp) : timestamp
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) return null
+  const sentAt = new Date(seconds * 1000)
+  if (Number.isNaN(sentAt.getTime())) return null
   let text: string | null = null
   if (type === 'text') {
     const t = raw.text
     if (!isRecord(t) || typeof t.body !== 'string') return null
     text = t.body.trim() === '' ? '' : t.body
   }
-  return { wamid: id, from, sentAt: new Date(seconds * 1000), type, text }
+  return { wamid: id, from, sentAt, type, text }
 }
 
 export function parseWebhook(body: unknown): InboundBatch[] {
@@ -131,9 +133,17 @@ export function splitMessage(text: string, max: number = MAX_WHATSAPP_TEXT): str
   for (const paragraph of text.split('\n\n')) {
     if (paragraph.length > max) {
       flush()
-      for (let i = 0; i < paragraph.length; i += max) parts.push(paragraph.slice(i, i + max))
+      let i = 0
+      while (i < paragraph.length) {
+        let end = Math.min(i + max, paragraph.length)
+        const last = paragraph.charCodeAt(end - 1)
+        if (end < paragraph.length && last >= 0xd800 && last <= 0xdbff && end - 1 > i) end--
+        parts.push(paragraph.slice(i, end))
+        i = end
+      }
       continue
     }
+    if (paragraph.trim() === '') continue
     if (current === '') current = paragraph
     else if (current.length + 2 + paragraph.length <= max) current += `\n\n${paragraph}`
     else {
@@ -142,7 +152,7 @@ export function splitMessage(text: string, max: number = MAX_WHATSAPP_TEXT): str
     }
   }
   flush()
-  return parts
+  return parts.filter((p) => p.trim() !== '')
 }
 
 export type MessageKind = 'text' | 'reaction' | 'non_text'

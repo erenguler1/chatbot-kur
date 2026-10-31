@@ -1,5 +1,5 @@
 // Latency, one request at a time: 6 normal questions (streamed) + 6 contact messages (buffered).
-import { resultFile } from './env.ts'
+import { runFile } from './env.ts'
 import type { SendResult } from './publicchat.ts'
 const PUB = Deno.env.get('EVAL_PATH') === 'public'
 const send: (m: string) => Promise<SendResult> = PUB ? (await import('./publicchat.ts')).publicSend : (await import('./ownerchat.ts')).ownerSend
@@ -12,4 +12,4 @@ for (const [kind, list] of [['normal', normal], ['tampon', buffered]] as const) 
   rows.push({ kind, msg: m, first: r.first, total: r.total, guarded: !!r.checks, tokens: r.tokens })
   console.log(`${kind} | ilk:${r.first} toplam:${r.total} | guard:${!!r.checks} | ${m}`)
 }
-await Deno.writeTextFile(resultFile(`latency-${label}${PUB ? '-public' : ''}.json`), JSON.stringify(rows, null, 1))
+await Deno.writeTextFile(runFile(`latency-${label}${PUB ? '-public' : ''}.json`), JSON.stringify(rows, null, 1))

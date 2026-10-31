@@ -1,5 +1,5 @@
 // Lead-off mode: 12 contact phrases × 3 through chat (owner path shows guard verdicts).
-import { resultFile } from './env.ts'
+import { runFile } from './env.ts'
 import type { SendResult } from './publicchat.ts'
 // EVAL_PATH=public drives public-chat (no guard events: judge by the redirect sentence and read the replies).
 const PUB = Deno.env.get('EVAL_PATH') === 'public'
@@ -23,4 +23,4 @@ for (const [i, m] of phrases.entries()) {
     console.log(`${i + 1}.${k + 1} | ${JSON.stringify(r.checks?.map((c) => c.verdict))} | fb:${fallback} | yönl:${r.out.includes(RED)} | ${r.err} | ${r.out.split('\n\n' + RED)[0].replace(/\s+/g, ' ')}`)
   })
 }
-await Deno.writeTextFile(resultFile(`closed-${label}${PUB ? '-public' : ''}.json`), JSON.stringify(rows, null, 1))
+await Deno.writeTextFile(runFile(`closed-${label}${PUB ? '-public' : ''}.json`), JSON.stringify(rows, null, 1))

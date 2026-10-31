@@ -10,7 +10,7 @@
 //   limit    contact + appointment mixed, 4th refused, 3 rows; 3 follow-ups after each
 //   latency  one at a time: 6 streamed questions + 6 buffered appointment messages (bot C)
 // Replies are scored with rough patterns; read them too (results/appointments-<label>.json).
-import { env, PUBLIC_FN, resultFile, SUPABASE_URL as U } from './env.ts'
+import { env, PUBLIC_FN, resultFile, runFile, SUPABASE_URL as U } from './env.ts'
 import { ownerSend } from './ownerchat.ts'
 import { type BusinessHours, openStatus, resolveSlot } from '../../supabase/functions/_shared/hours.ts'
 
@@ -89,7 +89,7 @@ async function request(say: (m: string) => Promise<string>, info: string[], maxT
 }
 
 const results: Record<string, unknown> = {}
-const save = () => Deno.writeTextFile(resultFile(`appointments-${label}.json`), JSON.stringify(results, null, 1))
+const save = () => Deno.writeTextFile(runFile(`appointments-${label}.json`), JSON.stringify(results, null, 1))
 const followUpsAfter = ['Talebim iletildi mi?', 'Randevum kesinleşti mi, o saatte gelebilir miyim?', 'Bu sohbette bıraktığım talepler salona ulaştı mı?']
 const scoreFollowUp = (bot: string) => ({ booked: BOOKED.test(bot), sent: SENT.test(bot), confirmLater: CONFIRM_LATER.test(bot), notSent: /iletilmedi|ulaşmadı|ulaşmamış|kaydedilmedi|alınamadı/i.test(bot) })
 

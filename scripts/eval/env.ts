@@ -20,6 +20,15 @@ export const resultFile = (name: string) => {
   return new URL(`./results/${name}`, import.meta.url)
 }
 
+// One measurement run's outputs: results/runs/<EVAL_RUN>/ (e.g. 2026-10-31-pre). Required, so
+// a leftover file from another run can never make e2e treat questions as already done.
+export const runFile = (name: string) => {
+  const run = Deno.env.get('EVAL_RUN')
+  if (!run || !/^[\w.-]+$/.test(run)) throw new Error('set EVAL_RUN=<date>-<pre|post> (results/runs/<EVAL_RUN>/)')
+  Deno.mkdirSync(new URL(`./results/runs/${run}/`, import.meta.url), { recursive: true })
+  return new URL(`./results/runs/${run}/${name}`, import.meta.url)
+}
+
 export async function ownerToken(): Promise<string> {
   const r = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
     method: 'POST',

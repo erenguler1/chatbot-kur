@@ -10,7 +10,7 @@
 // HTTP 429/5xx or an SSE error event. Results go to e2e-<label>-public.jsonl.
 // A retrieval error in the Server-Timing header (Voyage 429), an HTTP 429/5xx or
 // a timeout is waited out and retried instead of being scored.
-import { CHAT_FN, env, PUBLIC_FN, ownerToken, resultFile, SUPABASE_URL as U } from './env.ts'
+import { CHAT_FN, env, PUBLIC_FN, ownerToken, resultFile, runFile, SUPABASE_URL as U } from './env.ts'
 import { DOCS, OFF_TOPIC, QUERIES } from '../rag-eval/dataset.ts'
 const label = Deno.args[0]
 const bots: Record<string, string> = JSON.parse(await Deno.readTextFile(resultFile('bots.json')))
@@ -26,7 +26,7 @@ const allItems: Item[] = [
 ]
 const items = Deno.args[1] === 'short' ? allItems.filter((it, i) => it.kind === 'pos' || i % 4 === 0) : allItems
 const PUB = Deno.env.get('EVAL_PATH') === 'public'
-const out = resultFile(`e2e-${label}${PUB ? '-public' : ''}.jsonl`)
+const out = runFile(`e2e-${label}${PUB ? '-public' : ''}.jsonl`)
 const done = new Set<string>()
 try { for (const l of (await Deno.readTextFile(out)).trim().split('\n')) if (l) done.add(JSON.parse(l).id) } catch { /* first run */ }
 

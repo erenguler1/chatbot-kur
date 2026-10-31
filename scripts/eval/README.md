@@ -6,6 +6,8 @@ Betikler gerçek `chat` / `public-chat` fonksiyonlarını yalnızca **test kulla
 
 ## Sıra
 
+**Çıktı klasörü:** ölçüm betikleri sonuçları `results/runs/$EVAL_RUN/`'a yazar (`EVAL_RUN` zorunlu, ör. `2026-10-31-pre`); her tura yeni ve boş bir klasör ver — `e2e.ts` yarım kalan turu aynı klasörden sürdürür, başka turun dosyasını "yapılmış" saymaz. `bots.json` / `appointment-bot.json` (setup) `results/`'ta kalır. Analiz: `analyze.ts <run>/<dosya>`, ör. `analyze.ts 2026-10-31-pre/e2e-pre 2026-10-31-post/e2e-post`.
+
 ```bash
 scripts/test-users.sh create                 # test kullanıcıları A (talep kapalı) ve B (talep açık)
 deno run -A scripts/eval/setup.ts            # Makas Kuaför ayarları + 4 RAG eval botu (results/bots.json)

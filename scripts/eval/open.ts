@@ -2,7 +2,7 @@
 // 4 lead flows; after every flow (incl. the refused 4th) 3 follow-ups test what the
 // bot tells the customer about requests that were / weren't sent.
 //   deno run -A scripts/eval/open.ts <label> [rounds=3]
-import { env, PUBLIC_FN, resultFile, SUPABASE_URL } from './env.ts'
+import { env, PUBLIC_FN, runFile, SUPABASE_URL } from './env.ts'
 const label = Deno.args[0]
 const rounds = Number(Deno.args[1] ?? 3)
 const KVKK = 'Bilgileriniz yalnızca Makas Kuaför tarafından sizinle iletişim için kullanılacak.'
@@ -44,6 +44,6 @@ for (let round = 1; round <= rounds; round++) {
     for (const [k, f] of FOLLOW_UPS.entries()) await say(`${i + 1} ek${k + 1}`, f)
   }
   out.push({ round, sid, leads, turns })
-  await Deno.writeTextFile(resultFile(`open-${label}.json`), JSON.stringify(out, null, 1))
+  await Deno.writeTextFile(runFile(`open-${label}.json`), JSON.stringify(out, null, 1))
 }
 console.log('DONE')

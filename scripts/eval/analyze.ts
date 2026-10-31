@@ -1,10 +1,9 @@
 // Scores e2e-<label>.jsonl: each reply is no-match, sourced, or unsourced (answered without a source).
-//   deno run -A scripts/eval/analyze.ts old new
-import { resultFile } from './env.ts'
+//   deno run -A scripts/eval/analyze.ts 2026-10-31-pre/e2e-pre 2026-10-31-post/e2e-post   (results/runs/<run>/<file>.jsonl)
 import { isNoMatchAnswer } from '../../supabase/functions/_shared/unanswered.ts'
 const NO_MATCH = 'Üzgünüm, bu konuda yardımcı olamıyorum. Başka bir sorunuz var mı?'
 type Rec = { id: string; kind: 'pos' | 'neg'; q: string; text: string; sources: string[]; timing: string; total: number; tokens: { input: number; output: number; thinking: number } | null }
-const load = async (l: string): Promise<Rec[]> => (await Deno.readTextFile(resultFile(`e2e-${l}.jsonl`))).trim().split('\n').map((x) => JSON.parse(x))
+const load = async (l: string): Promise<Rec[]> => (await Deno.readTextFile(new URL(`./results/runs/${l}.jsonl`, import.meta.url))).trim().split('\n').map((x) => JSON.parse(x))
 // The production check (isNoMatchAnswer, fuzzy) is recorded separately: it also matches real answers.
 const cls = (r: Rec) => r.text.includes('yardımcı olamıyorum') ? 'nomatch' : r.sources.length ? 'sourced' : 'unsourced'
 const out: Record<string, unknown> = {}

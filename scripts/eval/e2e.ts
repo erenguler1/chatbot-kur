@@ -5,9 +5,12 @@
 // `short`: the 36 questions + every 4th negative (~63 items, ~4 min), for a
 // quick "nothing broke" check after a prompt change.
 // Calls run back to back (PACE_MS=21000 for a Voyage account without a card).
+// EVAL_PATH=public sends to public-chat instead (anonymous widget path, no owner login or
+// conversation row); it has no Server-Timing header, so retrieval errors show only as
+// HTTP 429/5xx or an SSE error event. Results go to e2e-<label>-public.jsonl.
 // A retrieval error in the Server-Timing header (Voyage 429), an HTTP 429/5xx or
 // a timeout is waited out and retried instead of being scored.
-import { CHAT_FN, env, ownerToken, resultFile, SUPABASE_URL as U } from './env.ts'
+import { CHAT_FN, env, PUBLIC_FN, ownerToken, resultFile, SUPABASE_URL as U } from './env.ts'
 import { DOCS, OFF_TOPIC, QUERIES } from '../rag-eval/dataset.ts'
 const label = Deno.args[0]
 const bots: Record<string, string> = JSON.parse(await Deno.readTextFile(resultFile('bots.json')))
@@ -22,7 +25,8 @@ const allItems: Item[] = [
   ...QUERIES.flatMap((q, i) => q.generic ? [] : DOCS.filter((d) => DOMAIN[d.id] !== DOMAIN[q.doc]).map((d) => ({ id: `x${i}-${d.id}`, kind: 'neg' as const, doc: d.id, q: q.q }))),
 ]
 const items = Deno.args[1] === 'short' ? allItems.filter((it, i) => it.kind === 'pos' || i % 4 === 0) : allItems
-const out = resultFile(`e2e-${label}.jsonl`)
+const PUB = Deno.env.get('EVAL_PATH') === 'public'
+const out = resultFile(`e2e-${label}${PUB ? '-public' : ''}.jsonl`)
 const done = new Set<string>()
 try { for (const l of (await Deno.readTextFile(out)).trim().split('\n')) if (l) done.add(JSON.parse(l).id) } catch { /* first run */ }
 
@@ -41,14 +45,14 @@ for (const it of items) {
   if (done.has(it.id)) continue
   for (let attempt = 1; ; attempt++) {
     await sleep(Math.max(0, last + PACE_MS - Date.now())); last = Date.now()
-    const t = await token()
+    const t = PUB ? env.ANON : await token()
     const hh = { apikey: env.ANON, Authorization: `Bearer ${t}`, 'Content-Type': 'application/json', Prefer: 'return=representation' }
-    const [conv] = await (await fetch(`${U}/rest/v1/conversations`, { method: 'POST', headers: hh, body: JSON.stringify({ bot_id: bots[it.doc], user_id: env.UID_A, title: `e2e ${it.id}` }) })).json()
+    const [conv] = PUB ? [{ id: `eval-${crypto.randomUUID()}` }] : await (await fetch(`${U}/rest/v1/conversations`, { method: 'POST', headers: hh, body: JSON.stringify({ bot_id: bots[it.doc], user_id: env.UID_A, title: `e2e ${it.id}` }) })).json()
     const t0 = performance.now()
     let r: Response, body: string
     try {
       // A hung call (no response) once stalled the run for over an hour: time out and retry.
-      r = await fetch(`${U}/functions/v1/${CHAT_FN}`, { method: 'POST', headers: hh, body: JSON.stringify({ botId: bots[it.doc], conversationId: conv.id, userMessage: it.q }), signal: AbortSignal.timeout(90_000) })
+      r = await fetch(`${U}/functions/v1/${PUB ? PUBLIC_FN : CHAT_FN}`, { method: 'POST', headers: hh, body: JSON.stringify(PUB ? { botId: bots[it.doc], sessionId: conv.id, userMessage: it.q } : { botId: bots[it.doc], conversationId: conv.id, userMessage: it.q }), signal: AbortSignal.timeout(90_000) })
       body = await r.text()
     } catch (e) {
       console.error(`  ${it.id}: ${e instanceof Error ? e.name : e}, retry ${attempt}`)

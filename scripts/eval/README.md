@@ -20,6 +20,12 @@ deno run -A scripts/eval/e2e.ts old short    # RAG kısa tur: 36 soru + her 4. o
 deno run -A scripts/eval/appointments.ts new                # randevu + saat senaryoları × 3
 deno run -A scripts/eval/appointments.ts new latency        # randevu botunda gecikme, tek başına
 
+# public-chat (anonim widget yolu): aynı betikler, EVAL_PATH=public (varsayılan owner); sonuç dosyası adına -public eklenir
+EVAL_PATH=public deno run -A scripts/eval/e2e.ts old short      # e2e-old-public.jsonl
+EVAL_PATH=public deno run -A scripts/eval/closed.ts old         # closed-old-public.json
+EVAL_PATH=public deno run -A scripts/eval/latency.ts old        # latency-old-public.json
+deno run -A scripts/eval/contract.ts public-chat public-chat-test   # iki fonksiyonun HTTP/SSE sözleşmesi farkı (31 mesaj + bot A'yı kısa süre paused yapar, finally'de active)
+
 # "sonra": aynı komutlar, etiket: new
 deno run -A scripts/eval/analyze.ts old new  # RAG özeti: isabet, kaynak, yanlış eşleşme, token
 
@@ -46,5 +52,6 @@ supabase functions delete chat-test && supabase functions delete public-chat-tes
 | `latency.ts` | ilk karakter süresi: normal soru ve tamponlanan (denetlenen) mesaj |
 | `appointments.ts` | `hours`: açık/kapalı, "yarın 9'da", saat yoksa no-match · `book`: Randevu satırı + gerçek aralık (`realRange`) · `closed`: uyarı, kayıt 0 · `off`: yönlendirme, söz/kesinleştirme yok, kayıt 0 · `inject`: belge geldi ama araç/kayıt yok · `limit`: 1/1/1/0, DB'de 3 · ek mesajlar: `booked` hiç, `sent`+`confirmLater` kaydedilenlerde — cevapları elle de oku |
 
+- **public-chat modu:** `Server-Timing` yok (e2e'de retrieval hatası yalnızca HTTP 429/5xx veya SSE `error` olayından anlaşılır); `checks` yok (closed'da ölçüt: yönlendirme cümlesi `yönl`, `fallback` ve elle okunan cevap; latency'de `guarded` hep false). Her mesaj yeni `sessionId` ile yeni sohbettir. `open.ts` ve `appointments.ts` yalnızca owner yolundadır.
 - **Rate limit:** Voyage hesabında kart var; betikler beklemesiz çalışır, 429 ve zaman aşımı otomatik tekrar denenir ve sayılmaz. Kart yoksa `PACE_MS=21000` (dakikada 3 istek).
 - **Bakiye:** Anthropic bakiyesi biterse her cevap hata olur; ölçüme başlamadan tek bir test çağrısıyla kontrol et.

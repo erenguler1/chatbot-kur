@@ -1,6 +1,6 @@
 import { assert, assertEquals, assertFalse, assertStringIncludes } from 'jsr:@std/assert@1'
 import type Anthropic from 'npm:@anthropic-ai/sdk'
-import { appointmentNotFinal, appointmentRedirect, contactRedirect, conversationLeadLines, conversationLeads, finishReply, maskLeadName, guardedReply, isExplicitYes, isPromiseVerdict, isValidEmail, kvkkSentence, normalizePhone, planReply, savedSentence, validateLead, wantsAppointment, wantsContact, type LeadContext } from './leads.ts'
+import { appointmentNotFinal, appointmentRedirect, contactRedirect, conversationLeadLines, conversationLeads, finishReply, maskLeadName, guardedReply, isExplicitYes, isPromiseVerdict, isValidEmail, kvkkSentence, normalizePhone, planReply, savedSentence, validateLead, wantsAppointment, wantsContact, WHATSAPP_PHONE_MARKER, type LeadContext } from './leads.ts'
 
 const BUSINESS = 'Makas Kuaför'
 
@@ -319,4 +319,61 @@ Deno.test('conversationLeads: masked names and Istanbul time, this conversation 
 Deno.test('conversationLeads: a failed query is null (unknown), not an empty list', async () => {
   const { client } = fakeLeadsClient({ data: null, error: { message: 'timeout' } })
   assertEquals(await conversationLeads(client, 'conv-1'), null)
+})
+
+// WhatsApp: the sender's number is known to the server (verifiedPhone); the
+// model only sees the last 2 digits and writes the marker into the tool.
+const AYNA = 'Ayna Kuaför'
+const waCtx = (over: Partial<LeadContext> = {}): LeadContext => ({
+  userMessages: ['Adım Deniz Kaya', 'evet'],
+  currentMessage: 'evet',
+  previousAssistant: `Ad: Deniz Kaya, telefon: bu WhatsApp numarası (…67). ${kvkkSentence(AYNA)} Onaylıyor musunuz?`,
+  verifiedPhone: '+905321234567',
+  ...over,
+})
+
+Deno.test('whatsapp marker uses verified phone', () => {
+  assertEquals(WHATSAPP_PHONE_MARKER, 'WHATSAPP')
+  const r = validateLead({ name: 'Deniz Kaya', phone: 'WHATSAPP' }, waCtx(), AYNA)
+  assert(r.ok)
+  assertEquals(r.lead.phone, '+905321234567')
+  assert(validateLead({ name: 'Deniz Kaya', phone: 'whatsapp' }, waCtx(), AYNA).ok)
+})
+
+Deno.test('whatsapp marker rejected on web', () => {
+  const r = validateLead({ name: 'Deniz Kaya', phone: 'WHATSAPP' }, waCtx({ verifiedPhone: undefined }), AYNA)
+  assert(!r.ok)
+  assertStringIncludes(r.reason, 'doğrulanmış bir WhatsApp numarası yok')
+  assert(!validateLead({ name: 'Deniz Kaya', phone: 'WHATSAPP' }, waCtx({ verifiedPhone: null }), AYNA).ok)
+})
+
+Deno.test('whatsapp marker needs last digits in summary', () => {
+  const noDigits = `Ad: Deniz Kaya, telefon: bu WhatsApp numarası. ${kvkkSentence(AYNA)} Onaylıyor musunuz?`
+  const r = validateLead({ name: 'Deniz Kaya', phone: 'WHATSAPP' }, waCtx({ previousAssistant: noDigits }), AYNA)
+  assert(!r.ok)
+  assertStringIncludes(r.reason, 'bu WhatsApp numarası (…67)')
+  // "67" inside a longer number (a year, a price) is not the last digits.
+  const inYear = `Ad: Deniz Kaya, telefon: bu WhatsApp numarası, 1967 TL. ${kvkkSentence(AYNA)} Onaylıyor musunuz?`
+  assert(!validateLead({ name: 'Deniz Kaya', phone: 'WHATSAPP' }, waCtx({ previousAssistant: inYear }), AYNA).ok)
+  // Without the KVKK sentence: refused as before.
+  const noKvkk = 'Ad: Deniz Kaya, telefon: bu WhatsApp numarası (…67). Onaylıyor musunuz?'
+  assert(!validateLead({ name: 'Deniz Kaya', phone: 'WHATSAPP' }, waCtx({ previousAssistant: noKvkk }), AYNA).ok)
+})
+
+Deno.test('whatsapp marker needs explicit yes and the name in the customer text', () => {
+  assert(!validateLead({ name: 'Deniz Kaya', phone: 'WHATSAPP' }, waCtx({ currentMessage: 'hayır', userMessages: ['Adım Deniz Kaya', 'hayır'] }), AYNA).ok)
+  assert(!validateLead({ name: 'Deniz Kaya', phone: 'WHATSAPP' }, waCtx({ userMessages: ['evet'] }), AYNA).ok)
+})
+
+Deno.test('typed phone still works with verifiedPhone set', () => {
+  const r = validateLead(
+    { name: 'Deniz Kaya', phone: '0533 111 22 33' },
+    waCtx({
+      userMessages: ['Adım Deniz Kaya, numaram 0533 111 22 33', 'evet'],
+      previousAssistant: `Ad: Deniz Kaya, telefon: 0533 111 22 33. ${kvkkSentence(AYNA)} Onaylıyor musunuz?`,
+    }),
+    AYNA,
+  )
+  assert(r.ok)
+  assertEquals(r.lead.phone, '+905331112233')
 })

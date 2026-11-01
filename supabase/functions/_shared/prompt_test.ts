@@ -131,3 +131,13 @@ Deno.test('appointment requests off, lead capture on: no appointment can be requ
   assert(!p.includes('7. RANDEVU'))
   assertStringIncludes(p, 'Bu sohbetten randevu oluşturulamaz ve randevu talebi alınamaz.')
 })
+
+Deno.test('WhatsApp channel: section with the last 2 digits only; web prompt has none', () => {
+  const on = { ...bot, lead_capture_enabled: true, appointment_capture_enabled: true }
+  const p = buildSystemPrompt(on, qa, none, [], NOW, { kind: 'whatsapp', phoneLast2: '67' })
+  assertStringIncludes(p, 'KANAL: Bu sohbet WhatsApp üzerinden.')
+  assertStringIncludes(p, 'bu WhatsApp numarası (…67)')
+  assertStringIncludes(p, 'telefon alanına yalnızca WHATSAPP yaz')
+  assert(!p.includes('5321234567'))
+  assert(!buildSystemPrompt(on, qa, none, [], NOW).includes('KANAL:'))
+})

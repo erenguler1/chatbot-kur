@@ -166,6 +166,15 @@ function appointmentRule(businessName: string): string {
 
 const SAVED_LEADS_TITLE = 'BU SOHBETTE İLETİLEN TALEPLER (sunucu kaydı; ad kısaltılmış, saat Türkiye saati):'
 
+// Where the conversation happens; absent on the web (prompt unchanged).
+export type ChannelContext = { kind: 'whatsapp'; phoneLast2: string }
+
+// States the facts and what to do; no forbidden phrases (AGENTS.md lesson 18).
+function channelSection(channel: ChannelContext): string {
+  const n = channel.phoneLast2
+  return `KANAL: Bu sohbet WhatsApp üzerinden. Müşterinin WhatsApp numarası sunucuda kayıtlı; tamamını bilmiyorsun, sonu …${n}. Talep için telefon gerektiğinde müşteriye işletmeye iletilecek numaranın bu WhatsApp numarası olup olmayacağını sor (ör. "İşletmeye iletilecek numara bu WhatsApp numarası (…${n}) olsun mu?"); özette numarayı "bu WhatsApp numarası (…${n})" diye yaz. Araçta bu numara için telefon alanına yalnızca WHATSAPP yaz. Müşteri başka bir numara yazarsa onu kullan. Kimin ne zaman arayacağına işletme karar verir.`
+}
+
 export function buildSystemPrompt(
   bot: Bot,
   qaPairs: QAPair[],
@@ -173,6 +182,7 @@ export function buildSystemPrompt(
   // Leads saved in this conversation (conversationLeads); used when a request tool is on.
   leads: ConversationLead[] | null,
   now: Date,
+  channel?: ChannelContext,
 ): string {
   const appointments = bot.appointment_capture_enabled
   const rules = [
@@ -214,7 +224,7 @@ DAVRANIŞ KURALLARIN:
       : 'Müşterinin paylaştığı bilgiler için kural 6\'ya uy.'
   }
 5. Bilgi tabanında olmayan konularda kendi bilgini kullanma, tahmin yapma, bilgi uydurma. Sadece bilgi tabanından cevap ver. TARİH VE SAAT ile ÇALIŞMA SAATLERİ bölümleri de bilgi tabanındandır.
-${rules.join('\n')}
+${rules.join('\n')}${channel ? `\n\n${channelSection(channel)}` : ''}
 
 ÖNEMLİ:
 - Cevapların doğal, sıcak ve müşteriyi memnun edecek şekilde olsun

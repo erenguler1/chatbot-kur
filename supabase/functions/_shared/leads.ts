@@ -44,6 +44,10 @@ export function kvkkSentence(businessName: string): string {
 // Matched in the bot's summary message; the business name part may vary.
 const KVKK_CORE = 'sizinle iletisim icin kullanilacak'
 
+// WhatsApp: the model writes this into a request tool's phone field to use the
+// sender's number, which only the server knows (LeadContext.verifiedPhone).
+export const WHATSAPP_PHONE_MARKER = 'WHATSAPP'
+
 export { fold }
 
 // Returns "+905321234567"-style numbers, or null. Turkish numbers (mobile,
@@ -115,6 +119,13 @@ export interface LeadContext {
   currentMessage: string
   // The bot's message right before the current one (null if none).
   previousAssistant: string | null
+  // WhatsApp: the sender's number, normalized ("+90…"); absent on the web.
+  verifiedPhone?: string | null
+}
+
+// The last 2 digits as a standalone number ("…67", not "1967").
+function containsLastDigits(text: string, phone: string): boolean {
+  return new RegExp(`(?<!\\d)${phone.slice(-2)}(?!\\d)`).test(text)
 }
 
 export type LeadCheck = { ok: true; lead: LeadInput } | { ok: false; reason: string }
@@ -142,7 +153,11 @@ export function confirmedCustomer(
   if (!phoneRaw && !emailRaw) {
     return { ok: false, reason: 'Kaydedilmedi: telefon veya e-posta gerekli. Müşteriye sor.' }
   }
-  const phone = phoneRaw ? normalizePhone(phoneRaw) : null
+  const marker = phoneRaw.toUpperCase() === WHATSAPP_PHONE_MARKER
+  if (marker && !ctx.verifiedPhone) {
+    return { ok: false, reason: 'Kaydedilmedi: bu sohbette doğrulanmış bir WhatsApp numarası yok. Müşteriden telefon numarasını yazmasını iste.' }
+  }
+  const phone = marker ? ctx.verifiedPhone ?? null : phoneRaw ? normalizePhone(phoneRaw) : null
   if (phoneRaw && !phone) {
     return { ok: false, reason: 'Kaydedilmedi: telefon numarası geçersiz görünüyor. Müşteriden numarasını kontrol etmesini iste.' }
   }
@@ -154,7 +169,7 @@ export function confirmedCustomer(
   const customerText = ctx.userMessages.join('\n')
   if (
     !containsName(customerText, name) ||
-    (phone && !containsPhone(customerText, phone)) ||
+    (phone && !marker && !containsPhone(customerText, phone)) ||
     (email && !containsEmail(customerText, email))
   ) {
     return {
@@ -167,9 +182,16 @@ export function confirmedCustomer(
   if (
     !fold(summary).includes(KVKK_CORE) ||
     !containsName(summary, name) ||
-    (phone && !containsPhone(summary, phone)) ||
+    (phone && !marker && !containsPhone(summary, phone)) ||
+    (phone && marker && !(fold(summary).includes('whatsapp') && containsLastDigits(summary, phone))) ||
     (email && !containsEmail(summary, email))
   ) {
+    if (marker && phone) {
+      return {
+        ok: false,
+        reason: `Kaydedilmedi: müşteriye bu bilgilerin özeti ve aydınlatma cümlesi henüz gösterilmedi. Önce adı ve numarayı "bu WhatsApp numarası (…${phone.slice(-2)})" diye özetle, şu cümleyi aynen ekle: "${kvkkSentence(businessName)}" ve açık onay iste (ör. "İşletmeye iletilecek numara bu WhatsApp numarası (…${phone.slice(-2)}) olsun mu?"). Talebin iletildiğini söyleme.`,
+      }
+    }
     return {
       ok: false,
       reason: `Kaydedilmedi: müşteriye bu bilgilerin özeti ve aydınlatma cümlesi henüz gösterilmedi. Önce ad ve iletişim bilgisini özetle, şu cümleyi aynen ekle: "${kvkkSentence(businessName)}" ve açık onay iste. Talebin iletildiğini söyleme.`,

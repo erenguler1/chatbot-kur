@@ -6,7 +6,7 @@
 
 import type Anthropic from 'npm:@anthropic-ai/sdk'
 import type { SupabaseClient } from 'npm:@supabase/supabase-js'
-import { type Bot, buildSystemPrompt, type QAPair } from './prompt.ts'
+import { type Bot, buildSystemPrompt, type ChannelContext, type QAPair } from './prompt.ts'
 import { type RetrievalResult, retrieveDocuments, sourcesForAnswer } from './retrieval.ts'
 import { isNoMatchAnswer, recordUnanswered } from './unanswered.ts'
 import { streamReply } from './claude.ts'
@@ -33,7 +33,10 @@ export interface TurnInput {
   userMessages: string[]
   // Web true; WhatsApp false (stored when they arrived).
   storeUserMessages: boolean
-  // Channel fields (channel context, verified phone) come with the WhatsApp channel.
+  // WhatsApp: channel section in the prompt; web: undefined (prompt unchanged).
+  channel?: ChannelContext
+  // WhatsApp: the sender's normalized number for the request tools (leads.ts).
+  verifiedPhone?: string | null
 }
 
 export type TurnError =
@@ -218,7 +221,7 @@ export async function prepareTurn(
   const [retrieval, leads] = await Promise.all([retrievalPromise, leadsPromise])
   // One clock for the prompt and the tools (date and opening hours, _shared/hours.ts).
   const now = new Date()
-  const systemPrompt = buildSystemPrompt(bot as Bot, (qaPairs ?? []) as QAPair[], retrieval, leads, now)
+  const systemPrompt = buildSystemPrompt(bot as Bot, (qaPairs ?? []) as QAPair[], retrieval, leads, now, input.channel)
 
   if (input.storeUserMessages) {
     for (const content of input.userMessages) {
@@ -270,6 +273,8 @@ export async function prepareTurn(
     ],
     currentMessage: userText,
     previousAssistant: lastMessage?.role === 'assistant' ? lastMessage.content : null,
+    // Only on WhatsApp, so the web context stays exactly as before.
+    ...(input.verifiedPhone ? { verifiedPhone: input.verifiedPhone } : {}),
   }
 
   return {

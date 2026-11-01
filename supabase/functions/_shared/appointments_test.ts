@@ -69,3 +69,16 @@ Deno.test('validateAppointment: the summary must have shown the real date; close
   assert(!closed.ok)
   assertStringIncludes(closed.reason, 'kapalı')
 })
+
+Deno.test('validateAppointment: WhatsApp marker with the verified number and the date in the summary', () => {
+  const waSummary = `Özet: Saç kesimi, 31 Ekim 2026 Cumartesi, 13:00–18:00, Ayşe Yılmaz, telefon: bu WhatsApp numarası (…67). ${kvkkSentence(BUSINESS)} Onaylıyor musunuz?`
+  const waCtx = ctx({
+    userMessages: ['Yarın öğleden sonra saç kesimi için randevu istiyorum', 'Adım Ayşe Yılmaz', 'Evet'],
+    previousAssistant: waSummary,
+    verifiedPhone: '+905321234567',
+  })
+  const r = validateAppointment({ ...input, phone: 'WHATSAPP' }, waCtx, BUSINESS, NOW, HOURS)
+  assert(r.ok)
+  assertEquals(r.row.phone, '+905321234567')
+  assert(!validateAppointment({ ...input, phone: 'WHATSAPP' }, { ...waCtx, verifiedPhone: undefined }, BUSINESS, NOW, HOURS).ok)
+})

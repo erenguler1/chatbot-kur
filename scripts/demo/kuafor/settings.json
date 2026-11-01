@@ -1,0 +1,35 @@
+{
+  "name": "Kumru Saç Atölyesi",
+  "description": "Kumru Saç Atölyesi'nin hizmet, fiyat, çalışma saatleri ve randevu talebi asistanı (hayalî demo işletme).",
+  "business_type": "hair_barber",
+  "tone": "friendly",
+  "welcome_message": "Merhaba, Kumru Saç Atölyesi'ne hoş geldiniz! Hizmetlerimiz, fiyatlarımız, çalışma saatlerimiz ya da randevu talebi için yazabilirsiniz.",
+  "no_match_message": "Bu konuda maalesef bilgim yok; salonumuzu arayarak öğrenebilirsiniz.",
+  "lead_capture_enabled": true,
+  "appointment_capture_enabled": true,
+  "contact": {
+    "contact_phone": "0212 000 00 00",
+    "contact_whatsapp": "",
+    "contact_email": "info@kumrusac.example",
+    "contact_address": "Martı Sokak, Yeşilköşe Mahallesi, İstanbul (hayalî adres)"
+  },
+  "business_hours": {
+    "days": [
+      { "open": "10:00", "close": "20:00" },
+      { "open": "10:00", "close": "20:00" },
+      { "open": "10:00", "close": "20:00" },
+      { "open": "10:00", "close": "20:00" },
+      { "open": "10:00", "close": "21:00" },
+      { "open": "09:00", "close": "19:00" },
+      null
+    ],
+    "note": "31 Aralık 2026 Perşembe 16:00'da kapanıyoruz; 1 Ocak 2027 Cuma kapalıyız."
+  },
+  "qa_pairs": [
+    { "question": "Randevusuz gelebilir miyim?", "answer": "Uygunluk olursa randevusuz da hizmet veriyoruz ama hafta sonları yoğun olduğumuz için randevu talebi bırakmanızı öneririz." },
+    { "question": "Otopark var mı?", "answer": "Salonumuzun otoparkı yok; sokağın başındaki ücretli otoparkı kullanabilirsiniz." },
+    { "question": "Hangi boya markalarını kullanıyorsunuz?", "answer": "Amonyaksız ve vegan sertifikalı profesyonel boyalar kullanıyoruz; hassas saç derisi için alerji testi ücretsizdir." },
+    { "question": "Erkeklere de hizmet veriyor musunuz?", "answer": "Evet, erkek saç kesimi ve sakal hizmetimiz var." },
+    { "question": "Hediye çeki var mı?", "answer": "Evet, 500 TL ve katları değerinde hediye çeki hazırlıyoruz; salondan alabilirsiniz." }
+  ]
+}

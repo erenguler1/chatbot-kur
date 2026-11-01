@@ -215,6 +215,11 @@ $$;
 
 -- Tur bitince: bekleyen (pending) mesaj varsa kilidi uzatip false ("devam et"),
 -- yoksa kilidi birakip true. Kontrol ve birakma tek islemde.
+-- Once kilit satiri FOR UPDATE ile tutulur, sonra pending kontrol edilir
+-- (READ COMMITTED'da her ifade taze snapshot alir): aksi halde kontrolden
+-- sonra commit olan pending satir, acquire kilidi dolu gorup false donerken
+-- burada kilit birakilir ve mesaj sahipsiz kalirdi.
+-- Sahiplik kontrolu yok: tek cagiran webhook (ertelenen kucuk madde).
 CREATE FUNCTION public.whatsapp_release_turn(
   p_conversation_id UUID,
   p_ttl_seconds     INTEGER
@@ -223,6 +228,9 @@ LANGUAGE plpgsql
 SET search_path = public
 AS $$
 BEGIN
+  PERFORM 1 FROM public.whatsapp_turn_locks
+    WHERE conversation_id = p_conversation_id FOR UPDATE;
+
   IF EXISTS (
     SELECT 1 FROM public.whatsapp_inbound
     WHERE conversation_id = p_conversation_id AND status = 'pending'
@@ -267,6 +275,38 @@ GRANT EXECUTE ON FUNCTION public.whatsapp_conversation(UUID, TEXT) TO service_ro
 GRANT EXECUTE ON FUNCTION public.whatsapp_acquire_turn(UUID, INTEGER) TO service_role;
 GRANT EXECUTE ON FUNCTION public.whatsapp_release_turn(UUID, INTEGER) TO service_role;
 GRANT EXECUTE ON FUNCTION public.whatsapp_count_type(UUID, TEXT) TO service_role;
+
+-- ---- leads.channel ---------------------------------------------------------------
+-- Panel talebin kanalini gostermek ister; widget/WhatsApp sohbetlerinde
+-- conversations.user_id NULL oldugu icin RLS (008) join'i bos dondurur. Bu
+-- yuzden kanal talebe yazilir. authenticated'in leads SELECT hakki tablo
+-- duzeyinde (022); UPDATE hakki yalnizca (status, deleted_at) kalir.
+ALTER TABLE public.leads
+  ADD COLUMN channel TEXT NOT NULL DEFAULT 'web',
+  ADD CONSTRAINT leads_channel_check CHECK (channel IN ('web', 'whatsapp'));
+
+CREATE FUNCTION public.leads_set_channel() RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+DECLARE
+  v_channel TEXT;
+BEGIN
+  IF NEW.conversation_id IS NOT NULL THEN
+    SELECT c.channel INTO v_channel
+    FROM public.conversations c WHERE c.id = NEW.conversation_id;
+    IF v_channel IS NOT NULL THEN
+      NEW.channel := v_channel;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER set_leads_channel
+  BEFORE INSERT ON public.leads
+  FOR EACH ROW
+  EXECUTE FUNCTION public.leads_set_channel();
 
 -- ---- 30 gun saklama (gelen mesaj tekrar kaydi) -----------------------------------
 SELECT cron.schedule(

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
-import { AlertCircle, CalendarClock, Inbox, Mail, Phone, Trash2 } from 'lucide-react'
+import { AlertCircle, CalendarClock, Inbox, Mail, MessageCircle, Phone, Trash2 } from 'lucide-react'
 import * as AlertDialog from '@radix-ui/react-alert-dialog'
 import { EmptyState } from '../components/EmptyState'
 import { Skeleton } from '../components/Skeleton'
@@ -123,6 +123,12 @@ export function BotLeads() {
                     >
                       {lead.kind === 'appointment' ? 'Randevu' : 'İletişim'}
                     </span>
+                    {lead.channel === 'whatsapp' && (
+                      <span className="ml-1.5 inline-flex items-center gap-1 align-middle text-[11px] font-normal rounded-full border border-[var(--border)] text-[var(--text-muted)] px-2 py-0.5">
+                        <MessageCircle className="w-3 h-3" aria-hidden="true" />
+                        WhatsApp
+                      </span>
+                    )}
                   </p>
                   <p className="text-xs text-[var(--text-dim)] mt-0.5">{formatTime(lead.created_at)}</p>
                 </div>

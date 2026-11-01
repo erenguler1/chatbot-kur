@@ -25,7 +25,7 @@ export function useLeads(botId: string, onChange: () => void): UseLeadsResult {
     let cancelled = false
     void supabase
       .from('leads')
-      .select('id, bot_id, conversation_id, name, phone, email, note, kind, service, preferred_start, preferred_end, status, created_at')
+      .select('id, bot_id, conversation_id, name, phone, email, note, kind, service, preferred_start, preferred_end, status, channel, created_at')
       .eq('bot_id', botId)
       .is('deleted_at', null)
       .gte('created_at', since())

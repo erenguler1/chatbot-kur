@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse (Bash): "supabase functions deploy" komutlarında JWT bayrağını denetler.
 #   public-*  → --no-verify-jwt ZORUNLU (anonim widget çağırır)
+#   whatsapp-webhook → --no-verify-jwt ZORUNLU (Meta JWT göndermez; tek koruma imza)
 #   diğerleri → --no-verify-jwt YASAK (embed-document admin kontrolü JWT'ye dayanır)
 #   isim yok  → engellenir (config.toml yok; hepsi verify_jwt=true ile gider, widget bozulur)
 # Çıkış 2 = komut engellenir, stderr modele gider.
@@ -35,7 +36,7 @@ while IFS= read -r seg; do
   fi
   pub=(); priv=()
   for n in "${names[@]}"; do
-    case "$n" in public-*) pub+=("$n") ;; *) priv+=("$n") ;; esac
+    case "$n" in public-*|whatsapp-webhook) pub+=("$n") ;; *) priv+=("$n") ;; esac
   done
   if [ ${#pub[@]} -gt 0 ] && [ ${#priv[@]} -gt 0 ]; then
     errors+="- Aynı komutta public (${pub[*]}) ve JWT'li (${priv[*]}) fonksiyonlar var; bayrak ikisine birden uyamaz. Ayrı komutlarla deploy et.\n"

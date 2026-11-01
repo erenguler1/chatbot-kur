@@ -102,7 +102,7 @@ Faz 1 çalışıyor; Faz 2 üstüne kalite katar. Sırası kullanıcı geri bild
 - [ ] Plausible veya Umami web analytics
 - [ ] User behavior tracking (hangi sayfada ne kadar kalıyor)
 - [ ] Database query performance monitoring
-- [ ] Anthropic bakiyesi düşükken uyarı (e-posta veya benzeri). 28 Ekim 2026'da bakiye bitti, canlı sohbet tamamen durdu ve bunu ölçüm sırasında fark ettik. Seçenekler: Console'daki bakiye/limit e-postası; Edge Function'da `credit balance` hatası alınınca tek seferlik bildirim (aynı hata için dakikada bir kez); Usage/Cost Admin API ile günlük kontrol.
+- [ ] **(ÖNCELİK YÜKSELDİ, 1 Kasım 2026: 3. kesinti)** Anthropic bakiyesi düşükken uyarı. Bakiye üç kez bitti, her seferinde canlı sohbet tamamen durdu ve fark eden biz olduk: (1) 28 Ekim, ölçüm sırasında; (2) 31 Ekim 23:2x, "önce" ölçümü yarıda kaldı, widget ve Test Sohbeti sabit hata cümlesi verdi; (3) 1 Kasım 14:20, WhatsApp'ın ilk duman testi (`whatsapp-webhook` log'unda 400 "credit balance is too low", müşteriye `CUSTOMER_ERROR_MESSAGE`, `whatsapp_inbound` `failed`). Seçenekler: Console'daki bakiye/limit e-postası ve otomatik yükleme (kod gerektirmez, önce bunu aç); Edge Function'da `credit balance` hatası alınınca tek seferlik bildirim (aynı hata için dakikada bir kez; e-posta bildirimi Faz 3'e ertelendiği için önce log + panelde uyarı); Usage/Cost Admin API ile günlük kontrol. Ölçüm öncesi tek çağrılık bakiye kontrolü (README) kesintiyi önlemiyor, yalnızca ölçümü koruyor.
 
 ### Admin
 - [ ] Admin paneli (tüm kullanıcılar, tüm botlar)

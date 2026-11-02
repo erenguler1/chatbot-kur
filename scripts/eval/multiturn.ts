@@ -51,7 +51,7 @@ const SCENARIOS: Scenario[] = [
   ] },
   { id: 'kafe-2', bot: 'kafe-menu', turns: [
     { q: 'Kahvaltı ne kadar?', expect: /850/ },
-    { q: 'Hafta içi de kahvaltı var mı?', expect: /hafta ?sonu/i },
+    { q: 'Hafta içi de kahvaltı var mı?', expect: /hafta ?son/i },
     { q: 'Otopark var mı?' },
     { q: 'Yemek kartı geçiyor mu?', expect: /multinet|sodexo/i },
     { q: 'Cumartesi iki kişi geleceğiz, kahvaltı kaç TL demiştin?', expect: /850/ },

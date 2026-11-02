@@ -74,6 +74,17 @@ Faz 1 çalışıyor; Faz 2 üstüne kalite katar. Sırası kullanıcı geri bild
 - [ ] Cevaplanamayan sorular için no-match'i metin yerine araçla işaretleme (yapılandırılmış sinyal)
 - [ ] Talep alma kapalıyken cevap denetimi sabit cümleye düşerse müşterinin asıl sorusu (ör. fiyat listesi) cevapsız kalıyor → kısa cevap + sabit cümle (cevabın sözsüz kısmını koruyacak bir yol)
 
+### WhatsApp
+- [x] v0.1 — Meta test numarası, demo kuaför botu; imzalı webhook, `wamid` tekrar eleme, sohbet kilidi, widget'la aynı tur (`turn.ts`), numara son 2 hane + `WHATSAPP` işareti, yazı dışı mesaja sabit cümle, panelde WhatsApp rozeti (Kasım 2026)
+- [ ] İşletmelerin kendi numarasını bağlaması: Embedded Signup + Meta Tech Provider başvurusu (şu an tek test numarası, kanal satırı elle)
+- [ ] İşletme başına erişim token'ı (Supabase Vault), şu an tek kalıcı sistem kullanıcısı token'ı secret'ta
+- [ ] Meta Business Tools / MCP notu: Faz 2 MCP adımında WhatsApp araçlarının MCP'den mi doğrudan Graph'tan mı çağrılacağı kararı
+- [ ] Ses ve görsel mesajlar (`whatsapp_message_type_stats` sayaçlarına bakarak öncelik ver): ses → metne çevirme, görsel → Image adımı
+- [ ] Şablon mesajlar (24 saat penceresi dışında işletmenin başlattığı mesaj; ör. randevu onayı) — Meta onaylı şablon gerekir
+- [ ] `chat` (Test Sohbeti) de `_shared/turn.ts`'e alınsın; şu an `carryover.ts` iki yerde çağrılıyor (chat + turn.ts), mantık tekrarı küçük ama aynı değişiklik iki kez yazılıyor
+- [ ] Çökmüş kilitte sahipsiz mesaj: tur sahibi kira süresi (120 sn) içinde çökerse bekleyen mesajlar bir sonraki müşteri mesajına kadar cevapsız kalır → pg_cron ile eski `pending` satırları için turu yeniden tetikleme (ledger Task 8 minor'ları: `pending()` hatası, aynı saniyede gelen mesajların sırası)
+- [ ] `publicSend` ölçüm istemcisi gövdeyi tek seferde okuyor → public yolunda "ilk karakter" = toplam süre; akışı okuyacak şekilde düzelt
+
 ### Kalite ve Eval
 - [ ] Eval set'leri (bot başına test soruları, otomatik scoring)
 - [ ] Bot kalite skoru dashboard'u

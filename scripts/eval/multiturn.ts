@@ -12,7 +12,9 @@
 //
 // WhatsApp path: temporary whatsapp_channels rows with a made-up
 // phone_number_id (eval-mt-…) point at the eval bots; signed webhook POSTs
-// (WA_FN, default whatsapp-webhook) with made-up sender numbers. The reply is
+// (WA_FN, default whatsapp-webhook) with made-up sender numbers. The anon key
+// header lets a copy deployed with JWT verification (whatsapp-webhook-test)
+// through the gateway; the signature is still the handler's only check. The reply is
 // stored before it is sent, so it is read from the database; Graph rejects the
 // made-up sender id, so nothing reaches a phone (inbound rows end 'failed').
 // The rows are deleted in `finally` (cascade: inbound rows).
@@ -186,7 +188,7 @@ function whatsappConversation(key: string): Conversation {
           messages: [{ id: wamid, from, timestamp: String(Math.floor(Date.now() / 1000)), type: 'text', text: { body: q } }],
         } }] }],
       })
-      const r = await fetch(`${SUPABASE_URL}/functions/v1/${fn}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': await signature(secret, body) }, body })
+      const r = await fetch(`${SUPABASE_URL}/functions/v1/${fn}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': await signature(secret, body), apikey: env.ANON, Authorization: `Bearer ${env.ANON}` }, body })
       await r.body?.cancel()
       if (r.status !== 200) return { out: '', err: `webhook ${r.status}`, sources: [], tokens: null }
       for (let waited = 0; waited < 150_000; waited += 3000) {

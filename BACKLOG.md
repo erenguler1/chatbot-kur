@@ -83,6 +83,7 @@ Faz 1 çalışıyor; Faz 2 üstüne kalite katar. Sırası kullanıcı geri bild
 - [ ] Şablon mesajlar (24 saat penceresi dışında işletmenin başlattığı mesaj; ör. randevu onayı) — Meta onaylı şablon gerekir
 - [ ] `chat` (Test Sohbeti) de `_shared/turn.ts`'e alınsın; şu an `carryover.ts` iki yerde çağrılıyor (chat + turn.ts), mantık tekrarı küçük ama aynı değişiklik iki kez yazılıyor
 - [ ] Çökmüş kilitte sahipsiz mesaj: tur sahibi kira süresi (120 sn) içinde çökerse bekleyen mesajlar bir sonraki müşteri mesajına kadar cevapsız kalır → pg_cron ile eski `pending` satırları için turu yeniden tetikleme (ledger Task 8 minor'ları: `pending()` hatası, aynı saniyede gelen mesajların sırası)
+- [ ] Webhook 200 süresi: Task 12'de bir vakada 1.057 ms (diğeri 821 ms; muhtemelen soğuk başlangıç; 200'den önce imza + `whatsapp_record_inbound` DB yazısı var). Canlıda p95'i izle (Supabase function logs / `execution_time_ms`); Meta'nın zaman aşımının çok altında ama yükselirse 200'ü tekrar kaydından önce dönmeyi değerlendir (tekrar eleme o zaman arka plana geçer)
 - [ ] `publicSend` ölçüm istemcisi gövdeyi tek seferde okuyor → public yolunda "ilk karakter" = toplam süre; akışı okuyacak şekilde düzelt
 
 ### Kalite ve Eval

@@ -6,7 +6,6 @@
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js'
 import { APPOINTMENT_CHECK_TOOL_NAME } from './appointments.ts'
-import { isNoMatchAnswer } from './unanswered.ts'
 
 // Sources of the last N assistant replies, at most this many extra chunks.
 export const CARRIED_REPLIES = 3
@@ -87,15 +86,13 @@ export function carriedChunks(ids: string[], loaded: CarriedChunk[], fresh: Arra
 }
 
 // Only the new search's chunks are stored, so carried ones fall out after
-// CARRIED_REPLIES replies instead of being passed on forever. Like
-// messages.sources: nothing when the bot said it doesn't know.
-export function chunkIdsToStore(
-  chunks: Array<{ id: string }>,
-  answer: string,
-  noMatchMessage: string,
-  refused: boolean,
-): string[] | null {
-  if (refused || chunks.length === 0 || isNoMatchAnswer(answer, noMatchMessage)) return null
+// CARRIED_REPLIES replies instead of being passed on forever. Unlike
+// messages.sources they are kept on a no-match reply too: the model saw them,
+// and such a reply often adds a document fact after the no-match sentence
+// (measured: "bilmiyorum … ama hafta sonu kahvaltı 09–14" was retracted in
+// the next turn when its chunk was not carried). None on a refusal.
+export function chunkIdsToStore(chunks: Array<{ id: string }>, refused: boolean): string[] | null {
+  if (refused || chunks.length === 0) return null
   return chunks.map((c) => c.id)
 }
 

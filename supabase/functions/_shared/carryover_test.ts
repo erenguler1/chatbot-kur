@@ -46,12 +46,11 @@ Deno.test('carriedChunks: keeps the id order, drops chunks already in the new se
   assertEquals(carriedChunks(many.map((c) => c.id), many, []).length, MAX_CARRIED_CHUNKS)
 })
 
-Deno.test('chunkIdsToStore: the new search chunks only; none on a no-match or refused reply', () => {
+Deno.test('chunkIdsToStore: the new search chunks, also on a no-match reply; none on a refusal', () => {
   const chunks = [{ id: 'n1' }, { id: 'n2' }]
-  assertEquals(chunkIdsToStore(chunks, 'Latte 120 TL.', 'Bilmiyorum.', false), ['n1', 'n2'])
-  assertEquals(chunkIdsToStore(chunks, 'Bilmiyorum.', 'Bilmiyorum.', false), null)
-  assertEquals(chunkIdsToStore(chunks, 'x', 'Bilmiyorum.', true), null)
-  assertEquals(chunkIdsToStore([], 'x', 'Bilmiyorum.', false), null)
+  assertEquals(chunkIdsToStore(chunks, false), ['n1', 'n2'])
+  assertEquals(chunkIdsToStore(chunks, true), null)
+  assertEquals(chunkIdsToStore([], false), null)
 })
 
 Deno.test('toolResultsToStore: read-only check results only; request tools are not stored', () => {

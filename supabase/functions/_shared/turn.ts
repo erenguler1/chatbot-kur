@@ -347,7 +347,7 @@ export async function runPreparedTurn(
   const sources = reply.refused
     ? []
     : sourcesForAnswer([...retrieval.chunks, ...previous.chunks], assistantContent, bot.no_match_message)
-  const sourceChunkIds = chunkIdsToStore(retrieval.chunks, assistantContent, bot.no_match_message, reply.refused)
+  const sourceChunkIds = chunkIdsToStore(retrieval.chunks, reply.refused)
   const toolResults: StoredToolResult[] | null = toolResultsToStore(reply.toolCalls)
   const inputTokens = reply.inputTokens
   const outputTokens = reply.outputTokens

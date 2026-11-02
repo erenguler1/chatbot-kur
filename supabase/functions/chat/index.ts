@@ -262,7 +262,7 @@ Deno.serve(async (req: Request) => {
             input_tokens: inputTokens,
             output_tokens: outputTokens,
             sources: sources.length > 0 ? sources : null,
-            source_chunk_ids: chunkIdsToStore(retrieval.chunks, assistantContent, bot.no_match_message, reply.refused),
+            source_chunk_ids: chunkIdsToStore(retrieval.chunks, reply.refused),
             tool_results: toolResultsToStore(reply.toolCalls),
           })
 

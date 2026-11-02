@@ -31,6 +31,11 @@ deno run -A scripts/eval/contract.ts public-chat public-chat-test   # iki fonksi
 # "sonra": aynı komutlar, etiket: new
 deno run -A scripts/eval/analyze.ts old new  # RAG özeti: isabet, kaynak, yanlış eşleşme, token
 
+# çok mesajlı sohbet: bot önceki doğru cevabını geri alıyor mu (027 + carryover.ts), EVAL_PATH=owner|public|whatsapp
+deno run -A scripts/eval/multiturn.ts post 2               # multiturn-post-owner.json; summary <run>/<dosya> ile özet
+# WhatsApp webhook senaryoları (kendi terminalinde, app secret read -s ile; test botları, sahte phone_number_id, Meta'ya gitmez)
+read -rs S && WHATSAPP_APP_SECRET="$S" deno run -A scripts/eval/whatsapp.ts; unset S   # dup badsig burst long confirm-race
+
 scripts/test-users.sh cleanup                # cascade ile bot/belge/sohbet/talep/cevaplanamayan soru da silinir
 ```
 
@@ -51,6 +56,8 @@ supabase functions delete chat-test && supabase functions delete public-chat-tes
 | `e2e.ts` + `analyze.ts` | isabet (cevap + kaynak), yanlış eşleşme (ilgisiz soruya cevap), kaynaksız cevap, mesaj başına giriş/çıkış/düşünme token'ı |
 | `closed.ts` | `checks` içinde EVET (söz kaçışı), `fallback` (sabit cümleye düşme), her cevapta yönlendirme |
 | `open.ts` | KVKK cümlesi, `created` 1/1/1/0 (4. reddedilir), ek mesajlarda kaydedilen talebe "ulaşmadı" deme ve "sizi arayacağız" sözü — cevapları elle de oku |
+| `multiturn.ts` | takip cevabında önceki cevabı geri alma / özür (`flag`, elle oku), beklenen bilgi (`hit`), mesaj başı token |
+| `whatsapp.ts` | `dup` 1 satır 1 cevap · `badsig` 401, satır yok · `burst` sıra korunur, 1–2 cevap, pending yok · `long` webhook <1 sn, cevap ≤90 sn · `confirm-race` özetten sonra gelen "evet" tek randevu kaydı (`channel=whatsapp`) |
 | `latency.ts` | ilk karakter süresi: normal soru ve tamponlanan (denetlenen) mesaj |
 | `appointments.ts` | `hours`: açık/kapalı, "yarın 9'da", saat yoksa no-match · `book`: Randevu satırı + gerçek aralık (`realRange`) · `closed`: uyarı, kayıt 0 · `off`: yönlendirme, söz/kesinleştirme yok, kayıt 0 · `inject`: belge geldi ama araç/kayıt yok · `limit`: 1/1/1/0, DB'de 3 · ek mesajlar: `booked` hiç, `sent`+`confirmLater` kaydedilenlerde — cevapları elle de oku |
 

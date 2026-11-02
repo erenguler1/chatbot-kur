@@ -11,7 +11,7 @@
 //   deno run -A scripts/eval/multiturn.ts summary <run>/multiturn-<label>-<path>.json ...
 //
 // WhatsApp path: temporary whatsapp_channels rows with a made-up
-// phone_number_id (eval-mt-…) point at the eval bots; signed webhook POSTs
+// phone_number_id (eval-…, wa.ts) point at the eval bots; signed webhook POSTs
 // (WA_FN, default whatsapp-webhook) with made-up sender numbers. The anon key
 // header lets a copy deployed with JWT verification (whatsapp-webhook-test)
 // through the gateway; the signature is still the handler's only check. The reply is
@@ -22,7 +22,8 @@
 // Criteria: a follow-up reply that retracts / doubts an earlier answer or
 // apologizes is flagged (`flag`, regex; read the flagged replies by hand), and
 // fact turns must contain the expected value (`hit`).
-import { env, PUBLIC_FN, resultFile, runFile, SUPABASE_URL } from './env.ts'
+import { PUBLIC_FN, resultFile, runFile } from './env.ts'
+import { appSecret, cleanupChannels, createChannel, fakeSender, newWamid, post, signature, textPayload, waitReply } from './wa.ts'
 
 type Turn = { q: string; expect?: RegExp }
 type Scenario = { id: string; bot: 'kuafor' | 'kafe-menu'; turns: Turn[] }
@@ -132,77 +133,26 @@ async function publicConversation(botId: string): Promise<Conversation> {
   }
 }
 
-// ---- WhatsApp: signed webhook POSTs, replies read from the database ----
-const root = new URL('../../', import.meta.url).pathname
-async function sql(query: string): Promise<Record<string, unknown>[]> {
-  for (let attempt = 1; ; attempt++) {
-    const out = await new Deno.Command('supabase', { args: ['db', 'query', '--linked', query], cwd: root, stdout: 'piped', stderr: 'piped' }).output()
-    const text = new TextDecoder().decode(out.stdout)
-    if (out.success) {
-      const start = text.indexOf('{')
-      return (JSON.parse(text.slice(start)).rows ?? []) as Record<string, unknown>[]
-    }
-    if (attempt >= 4) throw new Error(`db query failed: ${new TextDecoder().decode(out.stderr).slice(0, 300)}`)
-    await new Promise((r) => setTimeout(r, 3000 * attempt))
-  }
-}
-const uuid = (s: string) => { if (!/^[0-9a-f-]{36}$/.test(s)) throw new Error(`not a uuid: ${s}`); return s }
-
-const enc = new TextEncoder()
-async function signature(secret: string, body: string): Promise<string> {
-  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
-  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(body)))
-  return `sha256=${[...mac].map((b) => b.toString(16).padStart(2, '0')).join('')}`
-}
-
+// ---- WhatsApp: signed webhook POSTs, replies read from the database (wa.ts) ----
 const channels: Record<string, string> = {} // bot key → fake phone_number_id
 async function whatsappSetup() {
-  for (const key of ['kuafor', 'kafe-menu']) {
-    const pnid = `eval-mt-${crypto.randomUUID().slice(0, 8)}`
-    await sql(`insert into whatsapp_channels (user_id, bot_id, phone_number_id, waba_id, display_phone_number) values ('${uuid(env.UID_A)}', '${uuid(bots[key])}', '${pnid}', 'eval', null)`)
-    channels[key] = pnid
-  }
-}
-async function whatsappCleanup() {
-  const ids = Object.values(channels)
-  if (ids.length === 0) return
-  await sql(`delete from whatsapp_channels where phone_number_id in (${ids.map((i) => `'${i}'`).join(',')})`)
-  const left = await sql(`select count(*)::int as n from whatsapp_channels where phone_number_id like 'eval-mt-%'`)
-  console.log(`whatsapp eval channels left: ${left[0]?.n}`)
+  for (const key of ['kuafor', 'kafe-menu']) channels[key] = await createChannel(bots[key])
 }
 
 function whatsappConversation(key: string): Conversation {
-  const secret = Deno.env.get('WHATSAPP_APP_SECRET')
-  if (!secret) throw new Error('WHATSAPP_APP_SECRET missing (read -rs, see the header)')
-  const fn = Deno.env.get('WA_FN') ?? 'whatsapp-webhook'
-  // Made-up Turkish mobile number, new per conversation (new session key).
-  const from = `90555${String(Math.floor(Math.random() * 1e7)).padStart(7, '0')}`
+  const secret = appSecret()
+  const from = fakeSender()
   return {
     async send(q) {
-      const wamid = `wamid.eval.${crypto.randomUUID()}`
-      const body = JSON.stringify({
-        object: 'whatsapp_business_account',
-        entry: [{ id: 'eval', changes: [{ field: 'messages', value: {
-          messaging_product: 'whatsapp',
-          metadata: { phone_number_id: channels[key] },
-          messages: [{ id: wamid, from, timestamp: String(Math.floor(Date.now() / 1000)), type: 'text', text: { body: q } }],
-        } }] }],
-      })
-      const r = await fetch(`${SUPABASE_URL}/functions/v1/${fn}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': await signature(secret, body), apikey: env.ANON, Authorization: `Bearer ${env.ANON}` }, body })
-      await r.body?.cancel()
+      const wamid = newWamid()
+      const body = textPayload(channels[key], [{ wamid, from, text: q }])
+      const r = await post(body, await signature(secret, body))
       if (r.status !== 200) return { out: '', err: `webhook ${r.status}`, sources: [], tokens: null }
-      for (let waited = 0; waited < 150_000; waited += 3000) {
-        await new Promise((res) => setTimeout(res, 3000))
-        const [row] = await sql(`select i.status, a.content, a.sources, a.input_tokens, a.output_tokens from whatsapp_inbound i
-          left join messages u on u.id = i.message_id
-          left join lateral (select content, sources, input_tokens, output_tokens from messages a where a.conversation_id = i.conversation_id and a.role = 'assistant' and a.created_at > u.created_at order by a.created_at limit 1) a on true
-          where i.wamid = '${wamid}'`)
-        if (row?.content) {
-          return { out: String(row.content), err: '', sources: (row.sources as string[] | null) ?? [], tokens: { input: Number(row.input_tokens), output: Number(row.output_tokens) } }
-        }
-        if (row && row.status !== 'pending') return { out: '', err: `inbound ${row.status}, no reply`, sources: [], tokens: null }
+      const { state } = await waitReply(wamid)
+      if (state?.reply) {
+        return { out: state.reply, err: '', sources: state.sources ?? [], tokens: { input: Number(state.input_tokens), output: Number(state.output_tokens) } }
       }
-      return { out: '', err: 'timeout', sources: [], tokens: null }
+      return { out: '', err: state ? `inbound ${state.status}, no reply` : 'timeout', sources: [], tokens: null }
     },
   }
 }
@@ -232,7 +182,7 @@ try {
     await Deno.writeTextFile(file, JSON.stringify(rows, null, 1))
   }
 } finally {
-  if (path === 'whatsapp') await whatsappCleanup()
+  if (path === 'whatsapp') await cleanupChannels()
   await Deno.writeTextFile(file, JSON.stringify(rows, null, 1))
 }
 rows.sort((a, b) => a.rep - b.rep || a.scenario.localeCompare(b.scenario) || a.turn - b.turn)

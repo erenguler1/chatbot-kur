@@ -55,6 +55,7 @@ Faz 1 çalışıyor; Faz 2 üstüne kalite katar. Sırası kullanıcı geri bild
 - [ ] Eval setini büyüt (gerçek müşteri soruları geldikçe); şu an 36 + 106 soru, eşik payı dar (en yüksek yanlış 0,39 / eşik 0,40)
 
 ### Tool Use
+- [ ] KVKK sabit cümlesi botun tonuna göre iki sürüm (sen/siz): şu an tek cümle ("Bilgileriniz yalnızca … sizinle iletişim için kullanılacak.") her tonda "siz"; `casual`/`friendly` botlarda cevap "sen" derken cümle "siz" diyor. `kvkkSentence(name, tone)`; sunucu doğrulaması (`confirmedCustomer`, çekirdek "sizinle iletişim için kullanılacak") iki sürümü de kabul etmeli; prompt kural 6b/7c ve testler güncellenir; ölçüm: `open.ts` + `appointments.ts` (KVKK sayısı)
 - [x] İletişim talebi (lead capture) — özet + KVKK + açık onay, sunucu doğrulaması, Talepler sekmesi, rozet, aç/kapa, 180 gün (v0.1)
 - [ ] E-posta bildirimi (yeni talep): alan adı alınınca Resend (ücretsiz: ayda 3.000 / günde 100 e-posta, 1 alan adı; DNS doğrulaması gerekir). Şimdilik yalnızca panel rozeti
 - [x] Saat bilgisi + çalışma saatleri — sunucudan İstanbul saati ve 7 gün, gün gün saat + tatil notu, "şu an açık/kapalı" sunucuda (v0.2)

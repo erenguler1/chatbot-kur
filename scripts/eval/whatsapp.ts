@@ -112,8 +112,11 @@ try {
     const t = await waitReply(trigger.wamid)
     const y = await waitReply(yes.wamid)
     await sleep(5000)
-    console.log(`  > Evet, bu WhatsApp numarası olsun.\n    ${(t.state?.reply ?? '').replace(/\n+/g, ' ⏎ ').slice(0, 260)}\n  > Evet, onaylıyorum. (1 s later)\n    ${(y.state?.reply ?? '').replace(/\n+/g, ' ⏎ ').slice(0, 260)}`)
     const conv = await conversationOf(first.wamid)
+    // The "evet" is stored when it arrives, before the summary turn ends: the first
+    // reply after it is that summary, so its own answer is the conversation's last one.
+    const last = conv ? (await messagesOf(conv)).filter((m) => m.role === 'assistant').at(-1)?.content ?? '' : ''
+    console.log(`  > Evet, bu WhatsApp numarası olsun.\n    ${(t.state?.reply ?? '').replace(/\n+/g, ' ⏎ ').slice(0, 260)}\n  > Evet, onaylıyorum. (1 s later; ${y.state ? 'answered' : 'no state'})\n    ${last.replace(/\n+/g, ' ⏎ ').slice(0, 260)}`)
     const leads = conv ? await sql(`select kind, channel from leads where conversation_id = '${uuid(conv)}' and deleted_at is null`) : []
     const summaryFirst = /sizinle iletişim için kullanılacak/.test(t.state?.reply ?? '')
     const appt = leads.filter((l) => l.kind === 'appointment' && l.channel === 'whatsapp').length

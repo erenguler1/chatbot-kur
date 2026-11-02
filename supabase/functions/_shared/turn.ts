@@ -6,13 +6,22 @@
 
 import type Anthropic from 'npm:@anthropic-ai/sdk'
 import type { SupabaseClient } from 'npm:@supabase/supabase-js'
-import { type Bot, buildSystemPrompt, type ChannelContext, type QAPair } from './prompt.ts'
+import { type Bot, buildSystemPrompt, type ChannelContext, type PreviousContext, type QAPair } from './prompt.ts'
 import { type RetrievalResult, retrieveDocuments, sourcesForAnswer } from './retrieval.ts'
 import { isNoMatchAnswer, recordUnanswered } from './unanswered.ts'
 import { streamReply } from './claude.ts'
 import { conversationLeads, finishReply, guardedReply, type LeadContext, planReply } from './leads.ts'
 import { parseBusinessHours } from './hours.ts'
 import { botTools, toolRunner } from './tools.ts'
+import {
+  carriedChunks,
+  chunkIdsToStore,
+  HISTORY_COLUMNS,
+  loadChunks,
+  recentContext,
+  type StoredToolResult,
+  toolResultsToStore,
+} from './carryover.ts'
 
 const RATE_LIMIT_WINDOW_MINUTES = 5
 const RATE_LIMIT_MAX_MESSAGES = 30
@@ -46,6 +55,9 @@ export type TurnError =
 interface HistoryMessage {
   role: 'user' | 'assistant'
   content: string
+  // What an assistant reply was based on (migration 027, carryover.ts).
+  source_chunk_ids?: string[] | null
+  tool_results?: unknown
 }
 
 interface ConversationRow {
@@ -64,6 +76,8 @@ export interface PreparedTurn {
   claudeMessages: Anthropic.MessageParam[]
   leadContext: LeadContext
   retrieval: RetrievalResult
+  // Sources of the last replies, shown again with the new search (carryover.ts).
+  previous: PreviousContext
   // One clock for the prompt and the tools (date and opening hours, hours.ts).
   now: Date
   // The customer's message(s) of this turn as one user turn.
@@ -201,7 +215,7 @@ export async function prepareTurn(
   const excluded = target.kind === 'existing' ? target.excludeMessageIds : []
   let historyQuery = supabase
     .from('messages')
-    .select('role, content')
+    .select(HISTORY_COLUMNS)
     .eq('conversation_id', conversationId)
   if (excluded.length > 0) {
     historyQuery = historyQuery.not('id', 'in', `(${excluded.join(',')})`)
@@ -218,10 +232,19 @@ export async function prepareTurn(
     .slice()
     .reverse()
 
-  const [retrieval, leads] = await Promise.all([retrievalPromise, leadsPromise])
+  const recent = recentContext(history)
+  const [retrieval, leads, loadedChunks] = await Promise.all([
+    retrievalPromise,
+    leadsPromise,
+    loadChunks(supabase, botId, recent.chunkIds),
+  ])
+  const previous: PreviousContext = {
+    chunks: carriedChunks(recent.chunkIds, loadedChunks, retrieval.chunks),
+    toolResults: recent.toolResults,
+  }
   // One clock for the prompt and the tools (date and opening hours, _shared/hours.ts).
   const now = new Date()
-  const systemPrompt = buildSystemPrompt(bot as Bot, (qaPairs ?? []) as QAPair[], retrieval, leads, now, input.channel)
+  const systemPrompt = buildSystemPrompt(bot as Bot, (qaPairs ?? []) as QAPair[], retrieval, leads, now, input.channel, previous)
 
   if (input.storeUserMessages) {
     for (const content of input.userMessages) {
@@ -289,6 +312,7 @@ export async function prepareTurn(
       claudeMessages,
       leadContext,
       retrieval,
+      previous,
       now,
       userText,
     },
@@ -303,7 +327,7 @@ export async function runPreparedTurn(
   turn: PreparedTurn,
   onText: (text: string) => void,
 ): Promise<{ ok: true; outcome: TurnOutcome } | { ok: false; error: TurnError }> {
-  const { supabase, anthropic, bot, botId, conversationId, systemPrompt, claudeMessages, leadContext, retrieval, now, userText } =
+  const { supabase, anthropic, bot, botId, conversationId, systemPrompt, claudeMessages, leadContext, retrieval, previous, now, userText } =
     turn
 
   // Contact request with lead capture off, or appointment talk: the
@@ -322,7 +346,9 @@ export async function runPreparedTurn(
   const assistantContent = content
   const sources = reply.refused
     ? []
-    : sourcesForAnswer(retrieval.chunks, assistantContent, bot.no_match_message)
+    : sourcesForAnswer([...retrieval.chunks, ...previous.chunks], assistantContent, bot.no_match_message)
+  const sourceChunkIds = chunkIdsToStore(retrieval.chunks, assistantContent, bot.no_match_message, reply.refused)
+  const toolResults: StoredToolResult[] | null = toolResultsToStore(reply.toolCalls)
   const inputTokens = reply.inputTokens
   const outputTokens = reply.outputTokens
 
@@ -337,6 +363,8 @@ export async function runPreparedTurn(
     input_tokens: inputTokens,
     output_tokens: outputTokens,
     sources: sources.length > 0 ? sources : null,
+    source_chunk_ids: sourceChunkIds,
+    tool_results: toolResults,
   })
 
   if (insertError) {

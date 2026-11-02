@@ -2,6 +2,7 @@ import { assertEquals } from 'jsr:@std/assert@1'
 import type Anthropic from 'npm:@anthropic-ai/sdk'
 import type { SupabaseClient } from 'npm:@supabase/supabase-js'
 import { prepareTurn, runPreparedTurn, type TurnInput } from './turn.ts'
+import { HISTORY_COLUMNS } from './carryover.ts'
 
 // Each query is recorded as [table, ...method calls]; `respond` answers it.
 type Call = [string, ...unknown[]]
@@ -53,7 +54,9 @@ interface World {
   qaError?: unknown
   recentCount?: number
   conversation?: { id: string; title: string; updated_at: string } | null
-  history?: Array<{ role: string; content: string }> // newest first, as queried
+  history?: Array<{ role: string; content: string; source_chunk_ids?: string[] | null; tool_results?: unknown }> // newest first, as queried
+  // documents rows for the carried-chunk lookup (carryover.ts)
+  carried?: Array<{ id: string; content: string; source_name: string | null }>
 }
 
 function world(w: World): Respond {
@@ -61,13 +64,14 @@ function world(w: World): Respond {
     const op = q.calls[0]?.[0]
     if (q.table === 'bots') return { data: 'bot' in w ? w.bot : BOT, error: null }
     if (q.table === 'qa_pairs') return { data: [], error: w.qaError ?? null }
+    if (q.table === 'documents' && q.calls[0][1] === 'id, content, source_name') return { data: w.carried ?? [], error: null }
     if (q.table === 'documents') return { data: [], error: null }
     if (q.table === 'leads') return { data: [], error: null }
     if (q.table === 'conversations' && op === 'select') return { data: w.conversation ?? null, error: null }
     if (q.table === 'conversations' && op === 'insert') {
       return { data: { id: 'conv-new', title: 'Yeni sohbet', updated_at: 'x' }, error: null }
     }
-    if (q.table === 'messages' && op === 'select' && q.calls[0][1] === 'role, content') {
+    if (q.table === 'messages' && op === 'select' && q.calls[0][1] === HISTORY_COLUMNS) {
       return { data: w.history ?? [], error: null }
     }
     if (q.table === 'messages' && op === 'select') return { count: w.recentCount ?? 0, error: null }
@@ -108,7 +112,7 @@ Deno.test('web turn, new conversation: same queries in the same order as public-
   ])
   assertEquals(queries[5].calls[0], ['insert', { bot_id: 'bot-1', session_id: 'session-12345', user_id: null, title: 'Yeni sohbet' }])
   assertEquals(queries[7].calls, [
-    ['select', 'role, content'],
+    ['select', HISTORY_COLUMNS],
     ['eq', 'conversation_id', 'conv-new'],
     ['order', 'created_at', { ascending: false }],
     ['limit', 20],
@@ -149,7 +153,7 @@ Deno.test('existing conversation: no lookup, pending messages excluded and not s
   assertEquals(queries.map((q) => q.table), ['bots', 'qa_pairs', 'messages', 'documents', 'leads', 'messages', 'conversations'])
   assertEquals(queries[2].calls[1], ['eq', 'conversations.session_id', 'wa-session'])
   assertEquals(queries[5].calls, [
-    ['select', 'role, content'],
+    ['select', HISTORY_COLUMNS],
     ['eq', 'conversation_id', 'conv-wa'],
     ['not', 'id', 'in', '(m1,m2)'],
     ['order', 'created_at', { ascending: false }],
@@ -214,7 +218,7 @@ Deno.test('run: streamed reply, then assistant message and updated_at, in that o
   const after = queries.slice(before)
   assertEquals(after[0].calls, [[
     'insert',
-    { conversation_id: 'conv-new', role: 'assistant', content: 'Otopark var.', input_tokens: 10, output_tokens: 2, sources: null },
+    { conversation_id: 'conv-new', role: 'assistant', content: 'Otopark var.', input_tokens: 10, output_tokens: 2, sources: null, source_chunk_ids: null, tool_results: null },
   ]])
   assertEquals(after.map((q) => q.table), ['messages', 'conversations'])
   assertEquals(after[1].calls[0][0], 'update')
@@ -229,4 +233,36 @@ Deno.test('run: empty reply is a server error at "reply" and nothing is stored',
   const r = await runPreparedTurn(prepared.turn, () => {})
   assertEquals(r, { ok: false, error: { kind: 'server', where: 'reply', detail: 'empty reply' } })
   assertEquals(queries.length, before)
+})
+
+Deno.test('carryover: last replies\' chunks and check results reach the prompt; sources include them; only new ids stored', async () => {
+  const { client, queries } = fakeSupabase(world({
+    conversation: { id: 'conv-1', title: 'Fiyat', updated_at: 'x' },
+    history: [
+      { role: 'assistant', content: 'Uygun.', source_chunk_ids: null, tool_results: [{ name: 'randevu_zamani_kontrol_et', ok: true, message: 'İstenen zaman: 3 Kasım 13:00–18:00' }] },
+      { role: 'user', content: 'Yarın öğleden sonra?' },
+      { role: 'assistant', content: 'Latte 120 TL.', source_chunk_ids: ['c-latte'], tool_results: null },
+      { role: 'user', content: 'Latte kaç TL?' },
+    ],
+    carried: [{ id: 'c-latte', content: 'Latte 120 TL', source_name: 'Menü' }],
+  }))
+  const prepared = await prepareTurn(client, fakeAnthropic('Evet, 120 TL.'), web('Emin misin?'))
+  if (!prepared.ok) throw new Error('not ok')
+  const lookup = queries.find((q) => q.table === 'documents' && q.calls[0][1] === 'id, content, source_name')
+  assertEquals(lookup?.calls.slice(1), [['eq', 'bot_id', 'bot-1'], ['is', 'deleted_at', null], ['in', 'id', ['c-latte']]])
+  const prompt = prepared.turn.systemPrompt
+  assertEquals(prompt.includes('<belge kaynak="Menü">\nLatte 120 TL\n</belge>'), true)
+  assertEquals(prompt.includes('randevu_zamani_kontrol_et (uygun): İstenen zaman: 3 Kasım 13:00–18:00'), true)
+  const before = queries.length
+  const r = await runPreparedTurn(prepared.turn, () => {})
+  if (!r.ok) throw new Error('not ok')
+  assertEquals(r.outcome.sources, ['Menü'])
+  const insert = queries[before].calls[0][1] as Record<string, unknown>
+  assertEquals([insert.sources, insert.source_chunk_ids, insert.tool_results], [['Menü'], null, null])
+})
+
+Deno.test('carryover: first message makes no carried-chunk lookup', async () => {
+  const { client, queries } = fakeSupabase(world({}))
+  await prepareTurn(client, anthropic, web('Merhaba'))
+  assertEquals(queries.some((q) => q.table === 'documents' && q.calls[0][1] === 'id, content, source_name'), false)
 })

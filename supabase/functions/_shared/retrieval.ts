@@ -89,7 +89,7 @@ export function serverTiming(r: RetrievalResult): string {
 // Empty when the bot answered with its no-match message: the chunks were
 // looked at but didn't answer the question, so citing them would mislead.
 export function sourcesForAnswer(
-  chunks: DocumentChunk[],
+  chunks: Array<{ source_name: string | null }>,
   answer: string,
   noMatchMessage: string,
 ): string[] {

@@ -251,7 +251,7 @@ Deno.test('guardedReply booking: saved in this reply + overpromise → fixed "se
   const r = await guardedReply(client, 'SYS', [], on, 'Evet', 'booking', [], runTool)
   assertEquals(r.text, savedSentence('appointment'))
   assertEquals([calls.stream, calls.create], [2, 1])
-  assertEquals(r.toolCalls, [{ name: 'randevu_talebi_olustur', ok: true, saved: 'appointment' }])
+  assertEquals(r.toolCalls, [{ name: 'randevu_talebi_olustur', ok: true, message: 'kaydedildi', saved: 'appointment' }])
 })
 
 Deno.test('finishReply: refusal → only the fixed redirect is stored', () => {

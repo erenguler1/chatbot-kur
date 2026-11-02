@@ -7,6 +7,14 @@ import { streamReply } from '../_shared/claude.ts'
 import { conversationLeads, finishReply, guardedReply, type LeadContext, planReply } from '../_shared/leads.ts'
 import { parseBusinessHours } from '../_shared/hours.ts'
 import { botTools, toolRunner } from '../_shared/tools.ts'
+import {
+  carriedChunks,
+  chunkIdsToStore,
+  HISTORY_COLUMNS,
+  loadChunks,
+  recentContext,
+  toolResultsToStore,
+} from '../_shared/carryover.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -23,6 +31,9 @@ interface ChatRequestBody {
 interface HistoryMessage {
   role: 'user' | 'assistant'
   content: string
+  // What an assistant reply was based on (migration 027, _shared/carryover.ts).
+  source_chunk_ids?: string[] | null
+  tool_results?: unknown
 }
 
 function jsonResponse(body: Record<string, unknown>, status: number): Response {
@@ -131,7 +142,7 @@ Deno.serve(async (req: Request) => {
 
     const { data: previousMessages, error: histError } = await supabase
       .from('messages')
-      .select('role, content')
+      .select(HISTORY_COLUMNS)
       .eq('conversation_id', conversationId)
       .order('created_at', { ascending: false })
       .limit(20)
@@ -144,10 +155,20 @@ Deno.serve(async (req: Request) => {
       .slice()
       .reverse()
 
-    const [retrieval, leads] = await Promise.all([retrievalPromise, leadsPromise])
+    // Sources of the last replies, shown again with the new search (_shared/carryover.ts).
+    const recent = recentContext(history)
+    const [retrieval, leads, loadedChunks] = await Promise.all([
+      retrievalPromise,
+      leadsPromise,
+      loadChunks(supabase, botId, recent.chunkIds),
+    ])
+    const previous = {
+      chunks: carriedChunks(recent.chunkIds, loadedChunks, retrieval.chunks),
+      toolResults: recent.toolResults,
+    }
     // One clock for the prompt and the tools (date and opening hours, _shared/hours.ts).
     const now = new Date()
-    const systemPrompt = buildSystemPrompt(bot, qaPairs ?? [], retrieval, leads, now)
+    const systemPrompt = buildSystemPrompt(bot, qaPairs ?? [], retrieval, leads, now, undefined, previous)
 
     const { error: userMsgError } = await supabase.from('messages').insert({
       conversation_id: conversationId,
@@ -223,7 +244,7 @@ Deno.serve(async (req: Request) => {
           assistantContent = content
           const sources = reply.refused
             ? []
-            : sourcesForAnswer(retrieval.chunks, assistantContent, bot.no_match_message)
+            : sourcesForAnswer([...retrieval.chunks, ...previous.chunks], assistantContent, bot.no_match_message)
           const inputTokens = reply.inputTokens
           const outputTokens = reply.outputTokens
 
@@ -241,6 +262,8 @@ Deno.serve(async (req: Request) => {
             input_tokens: inputTokens,
             output_tokens: outputTokens,
             sources: sources.length > 0 ? sources : null,
+            source_chunk_ids: chunkIdsToStore(retrieval.chunks, assistantContent, bot.no_match_message, reply.refused),
+            tool_results: toolResultsToStore(reply.toolCalls),
           })
 
           if (insertError) {
@@ -267,7 +290,7 @@ Deno.serve(async (req: Request) => {
               output_tokens: outputTokens,
               thinking_tokens: reply.thinkingTokens,
               // Owner diagnostics: which tools ran and whether they succeeded.
-              tool_calls: reply.toolCalls,
+              tool_calls: reply.toolCalls.map(({ name, ok, saved }) => ({ name, ok, ...(saved ? { saved } : {}) })),
               sources,
             }),
           )

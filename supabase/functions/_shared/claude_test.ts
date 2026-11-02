@@ -48,7 +48,7 @@ Deno.test('tool call result goes back to the model and the reply continues', asy
   assertEquals(r.text, 'Kaydediyorum.\n\nTalebiniz iletildi.')
   assertEquals(chunks.join(''), r.text)
   assertEquals([r.inputTokens, r.outputTokens], [20, 4])
-  assertEquals(r.toolCalls, [{ name: 'iletisim_talebi_olustur', ok: true }])
+  assertEquals(r.toolCalls, [{ name: 'iletisim_talebi_olustur', ok: true, message: 'Talep kaydedildi' }])
   const second = requests[1].messages as Array<{ role: string; content: unknown }>
   assertEquals(second.at(-1), {
     role: 'user',

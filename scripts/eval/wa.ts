@@ -9,20 +9,41 @@ import { env, SUPABASE_URL } from './env.ts'
 
 const root = new URL('../../', import.meta.url).pathname
 
-export async function sql(query: string): Promise<Record<string, unknown>[]> {
+// `supabase db query` prints a plain JSON array of rows in a normal terminal;
+// under an AI agent (AI_AGENT / CLAUDECODE set) it wraps them as
+// {boundary, rows, warning}. Both are read; anything else is null.
+export function parseRows(text: string): Record<string, unknown>[] | null {
+  const starts = [text.indexOf('['), text.indexOf('{')].filter((i) => i >= 0)
+  if (starts.length === 0) return null
+  try {
+    const v: unknown = JSON.parse(text.slice(Math.min(...starts)))
+    if (Array.isArray(v)) return v as Record<string, unknown>[]
+    const rows = (v as { rows?: unknown } | null)?.rows
+    return Array.isArray(rows) ? rows as Record<string, unknown>[] : null
+  } catch {
+    return null
+  }
+}
+
+// Reads retry on transient CLI failures (the "login role" timeout). Writes must
+// be idempotent (INSERT … ON CONFLICT DO NOTHING, DELETE): a write that exits 0
+// is done whatever it printed and is never sent again. An SQL error (HTTP 4xx
+// from the API) is thrown at once; running it again cannot help.
+export async function sql(query: string, opts: { write?: boolean } = {}): Promise<Record<string, unknown>[]> {
   for (let attempt = 1; ; attempt++) {
     // -o json: the output format must not depend on the user's CLI settings.
     const out = await new Deno.Command('supabase', { args: ['db', 'query', '--linked', '-o', 'json', query], cwd: root, stdout: 'piped', stderr: 'piped' }).output()
     const text = new TextDecoder().decode(out.stdout)
-    const start = text.indexOf('{')
-    if (out.success && start >= 0) {
-      try {
-        return (JSON.parse(text.slice(start)).rows ?? []) as Record<string, unknown>[]
-      } catch { /* not JSON: retry below */ }
+    const err = new TextDecoder().decode(out.stderr)
+    const fail = () => new Error(`db query failed (exit ${out.code}): stdout ${JSON.stringify(text.slice(0, 200))} stderr ${JSON.stringify(err.slice(0, 300))}`)
+    if (out.success) {
+      const rows = parseRows(text)
+      if (rows) return rows
+      if (opts.write) return []
+    } else if (/unexpected status 4\d\d/.test(err)) {
+      throw fail()
     }
-    if (attempt >= 4) {
-      throw new Error(`db query failed (exit ${out.code}): stdout ${JSON.stringify(text.slice(0, 200))} stderr ${JSON.stringify(new TextDecoder().decode(out.stderr).slice(0, 300))}`)
-    }
+    if (attempt >= 4) throw fail()
     await new Promise((r) => setTimeout(r, 3000 * attempt))
   }
 }
@@ -78,14 +99,17 @@ export async function post(body: string, sig: string | null): Promise<{ status: 
 const created: string[] = []
 export async function createChannel(botId: string): Promise<string> {
   const pnid = `eval-${crypto.randomUUID().slice(0, 8)}`
-  await sql(`insert into whatsapp_channels (user_id, bot_id, phone_number_id, waba_id, display_phone_number) values ('${uuid(env.UID_A)}', '${uuid(botId)}', '${pnid}', 'eval', null)`)
+  await sql(`insert into whatsapp_channels (user_id, bot_id, phone_number_id, waba_id, display_phone_number) values ('${uuid(env.UID_A)}', '${uuid(botId)}', '${pnid}', 'eval', null) on conflict (phone_number_id) where deleted_at is null and status = 'active' do nothing`, { write: true })
+  // Read back: the row must be ours (the insert may have been a no-op on a clash).
+  const [row] = await sql(`select bot_id from whatsapp_channels where phone_number_id = '${pnid}' and deleted_at is null and status = 'active'`)
+  if (row?.bot_id !== botId) throw new Error(`channel ${pnid} not created for bot ${botId}`)
   created.push(pnid)
   return pnid
 }
 export async function cleanupChannels(): Promise<void> {
   // Rows of an earlier run that crashed before its cleanup go too (eval-* is ours only).
-  await sql(`delete from whatsapp_channels where phone_number_id like 'eval-%' and waba_id = 'eval'`)
-  if (created.length > 0) await sql(`delete from whatsapp_channels where phone_number_id in (${created.map((i) => `'${safeId(i)}'`).join(',')})`)
+  await sql(`delete from whatsapp_channels where phone_number_id like 'eval-%' and waba_id = 'eval'`, { write: true })
+  if (created.length > 0) await sql(`delete from whatsapp_channels where phone_number_id in (${created.map((i) => `'${safeId(i)}'`).join(',')})`, { write: true })
   const left = await sql(`select count(*)::int as n from whatsapp_channels where phone_number_id like 'eval-%'`)
   console.log(`eval channel rows left: ${left[0]?.n}`)
 }

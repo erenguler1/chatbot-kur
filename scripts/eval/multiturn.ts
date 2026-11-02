@@ -182,7 +182,7 @@ try {
     await Deno.writeTextFile(file, JSON.stringify(rows, null, 1))
   }
 } finally {
-  if (path === 'whatsapp') await cleanupChannels()
+  if (path === 'whatsapp') await cleanupChannels().catch((err) => console.error('cleanup failed (delete eval-* rows by hand):', err))
   await Deno.writeTextFile(file, JSON.stringify(rows, null, 1))
 }
 rows.sort((a, b) => a.rep - b.rep || a.scenario.localeCompare(b.scenario) || a.turn - b.turn)

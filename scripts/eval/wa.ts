@@ -11,10 +11,18 @@ const root = new URL('../../', import.meta.url).pathname
 
 export async function sql(query: string): Promise<Record<string, unknown>[]> {
   for (let attempt = 1; ; attempt++) {
-    const out = await new Deno.Command('supabase', { args: ['db', 'query', '--linked', query], cwd: root, stdout: 'piped', stderr: 'piped' }).output()
+    // -o json: the output format must not depend on the user's CLI settings.
+    const out = await new Deno.Command('supabase', { args: ['db', 'query', '--linked', '-o', 'json', query], cwd: root, stdout: 'piped', stderr: 'piped' }).output()
     const text = new TextDecoder().decode(out.stdout)
-    if (out.success) return (JSON.parse(text.slice(text.indexOf('{'))).rows ?? []) as Record<string, unknown>[]
-    if (attempt >= 4) throw new Error(`db query failed: ${new TextDecoder().decode(out.stderr).slice(0, 300)}`)
+    const start = text.indexOf('{')
+    if (out.success && start >= 0) {
+      try {
+        return (JSON.parse(text.slice(start)).rows ?? []) as Record<string, unknown>[]
+      } catch { /* not JSON: retry below */ }
+    }
+    if (attempt >= 4) {
+      throw new Error(`db query failed (exit ${out.code}): stdout ${JSON.stringify(text.slice(0, 200))} stderr ${JSON.stringify(new TextDecoder().decode(out.stderr).slice(0, 300))}`)
+    }
     await new Promise((r) => setTimeout(r, 3000 * attempt))
   }
 }
@@ -75,6 +83,8 @@ export async function createChannel(botId: string): Promise<string> {
   return pnid
 }
 export async function cleanupChannels(): Promise<void> {
+  // Rows of an earlier run that crashed before its cleanup go too (eval-* is ours only).
+  await sql(`delete from whatsapp_channels where phone_number_id like 'eval-%' and waba_id = 'eval'`)
   if (created.length > 0) await sql(`delete from whatsapp_channels where phone_number_id in (${created.map((i) => `'${safeId(i)}'`).join(',')})`)
   const left = await sql(`select count(*)::int as n from whatsapp_channels where phone_number_id like 'eval-%'`)
   console.log(`eval channel rows left: ${left[0]?.n}`)

@@ -129,8 +129,12 @@ try {
     const st = await inbound(s.wamid)
     report('error', s.status === 200 && st?.status === 'failed' && !st.reply, `webhook ${s.status}, inbound ${st?.status}, reply ${st?.reply ? 'STORED' : 'none'}`)
   }
+} catch (err) {
+  console.error('scenario run failed:', err)
+  throw err
 } finally {
-  await cleanupChannels()
+  // A cleanup error must not hide the scenario error above.
+  await cleanupChannels().catch((err) => console.error('cleanup failed (delete eval-* rows by hand):', err))
 }
 
 console.log(`\n${results.filter((r) => r.pass).length}/${results.length} passed`)

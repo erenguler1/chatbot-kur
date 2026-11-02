@@ -51,6 +51,7 @@ Faz 1 çalışıyor; Faz 2 üstüne kalite katar. Sırası kullanıcı geri bild
 - [ ] DNS rebinding'e karşı tam koruma: çözülen IP'ye bağlanıp Host/SNI ile istek (şu an kontrol ile fetch arasında küçük pencere var)
 - [ ] Belge düzenleme (şimdilik sil + yeniden ekle; orijinal metin artık saklandığı için kolaylaştı)
 - [ ] Eş anlamlı ifade eşleşmesi: "Geç kalırsam ne olur?" ↔ "gecikmelerde" (0,379, eşik altı); v0.3 canlı örnek: "Kronotrop ne zaman kuruldu?" ↔ "2012'de yola çıktık" (0,335). Olası çözüm: **hibrit arama** — anlam araması (pgvector) + anahtar kelime araması (Postgres full-text, `tsvector`, Türkçe yapılandırma/unaccent) birlikte, sonuçlar RRF (reciprocal rank fusion) ile birleştirilir; alternatif/ek: sorgu genişletme/yeniden yazma. rag-eval'e bu soruları ekleyip ölç
+- [ ] **Sohbete göre arama** (hibrit arama adımıyla birlikte ele alınacak): arama hâlâ yalnızca o anki mesajla yapılıyor; "peki ya erkek?", "o kaç dakika sürüyor?" gibi önceki mesaja dayanan sorularda sorgu eksik kalır. Kasım 2026 düzeltmesi (027, `_shared/carryover.ts`) yalnızca son 3 cevabın kaynaklarını yeniden gösteriyor (geri alma hatası); yeni bilgiyi bulmuyor. Seçenekler: son 1–2 müşteri mesajını sorguya eklemek, ya da kısa bir modelle sorguyu bağımsız soruya çevirmek (gecikme + maliyet). Hibrit aramayla aynı rag-eval turunda, çok mesajlı sorularla (`scripts/eval/multiturn.ts`) ölç
 - [ ] Eval setini büyüt (gerçek müşteri soruları geldikçe); şu an 36 + 106 soru, eşik payı dar (en yüksek yanlış 0,39 / eşik 0,40)
 
 ### Tool Use
